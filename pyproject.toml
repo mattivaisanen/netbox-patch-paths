@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "netbox-patch-paths"
+version = "0.2.0"
+description = "Shows where patch panel ports lead, and traces fibers that run between patch panels only."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Matti" }]
+requires-python = ">=3.12"
+# NetBox itself provides Django and everything else the plugin uses. The
+# supported NetBox versions are checked at startup (min_version in
+# netbox_patch_paths/__init__.py).
+dependencies = []
+classifiers = [
+    "Framework :: Django",
+    "Programming Language :: Python :: 3",
+]
+
+[project.urls]
+Homepage = "https://github.com/mattivaisanen/netbox-patch-paths"
+Documentation = "https://github.com/mattivaisanen/netbox-patch-paths/tree/main/docs"
+Changelog = "https://github.com/mattivaisanen/netbox-patch-paths/blob/main/CHANGELOG.md"
+
+[tool.setuptools.packages.find]
+include = ["netbox_patch_paths*"]
+
+# Lint and import order: `ruff check .`
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["netbox_patch_paths"]
+split-on-trailing-comma = false
+# NetBox's own packages, imported after Django like in NetBox itself.
+known-third-party = ["django", "django_tables2"]
+section-order = ["future", "standard-library", "third-party", "netbox", "first-party", "local-folder"]
+
+[tool.ruff.lint.isort.sections]
+netbox = ["core", "dcim", "circuits", "extras", "ipam", "netbox", "tenancy", "users", "utilities", "virtualization", "wireless"]
