@@ -22,6 +22,7 @@ classifiers = [
 
 [project.urls]
 Homepage = "https://github.com/mattivaisanen/netbox-patch-paths"
+Issues = "https://github.com/mattivaisanen/netbox-patch-paths/issues"
 Documentation = "https://github.com/mattivaisanen/netbox-patch-paths/tree/main/docs"
 Changelog = "https://github.com/mattivaisanen/netbox-patch-paths/blob/main/CHANGELOG.md"
 
@@ -36,11 +37,10 @@ line-length = 120
 select = ["E", "F", "W", "I"]
 
 [tool.ruff.lint.isort]
+# Django and other libraries first, then NetBox's own apps, then this plugin.
+section-order = ["future", "standard-library", "third-party", "netbox", "first-party", "local-folder"]
 known-first-party = ["netbox_patch_paths"]
 split-on-trailing-comma = false
-# NetBox's own packages, imported after Django like in NetBox itself.
-known-third-party = ["django", "django_tables2"]
-section-order = ["future", "standard-library", "third-party", "netbox", "first-party", "local-folder"]
 
 [tool.ruff.lint.isort.sections]
-netbox = ["core", "dcim", "circuits", "extras", "ipam", "netbox", "tenancy", "users", "utilities", "virtualization", "wireless"]
+netbox = ["circuits", "core", "dcim", "extras", "ipam", "netbox", "tenancy", "users", "utilities", "virtualization", "vpn", "wireless"]

@@ -5,14 +5,16 @@ These reuse NetBox's own trace page template (dcim/cable_trace.html) and SVG
 renderer (CableTraceSVG), so a partial trace looks exactly like a native one.
 """
 
+from django.contrib import messages
 from django.http import HttpResponse
 from django.urls import reverse
+from django.utils.translation import gettext as _
 
 from dcim.constants import CABLE_TRACE_SVG_DEFAULT_WIDTH
 from dcim.svg import CableTraceSVG
 from netbox.views import generic
 
-from .paths import cable_hops, partial_paths, path_ends
+from .paths import LIMIT, LOOP, fibers, partial_paths
 from .utils import endpoint_label
 
 
@@ -23,34 +25,34 @@ class TraceOrigin:
     three-tuples, the same shape PathEndpoint.trace() returns.
     """
 
-    def __init__(self, cablepath):
-        self.cablepath = cablepath
+    def __init__(self, path):
+        self.path = path
 
     def trace(self):
-        return list(zip(*[iter(self.cablepath.path_objects)] * 3))
+        return self.path.segments
 
 
 class RelatedPath:
     """Row in the trace page's "Related Paths" table."""
 
-    def __init__(self, key, cablepath):
+    def __init__(self, key, path):
         self.pk = key
-        a_end, b_end = path_ends(cablepath)
+        a_end, b_end = path.ends
         self.origins = [endpoint_label(obj) for obj in a_end]
         self.destinations = [endpoint_label(obj) for obj in b_end]
-        self.segment_count = cable_hops(cablepath)
+        self.segment_count = path.cable_count
 
 
 class TracePath:
     """
-    What the trace template needs to know about the selected path. Wraps the
-    unsaved CablePath so "Total segments" counts real cable hops only.
+    What the trace template needs to know about the selected path. "Total
+    segments" counts cables only, not the uncabled ports at the ends.
     """
 
-    def __init__(self, key, cablepath):
+    def __init__(self, key, path):
         self.pk = key
         self.is_split = False
-        self.segment_count = cable_hops(cablepath)
+        self.segment_count = path.cable_count
 
 
 class PartialTraceMixin:
@@ -63,13 +65,12 @@ class PartialTraceMixin:
         return super().dispatch(request, *args, **kwargs)
 
     @staticmethod
-    def select_path(request, paths):
-        """Return (key, cablepath) chosen by ?cablepath_id=, defaulting to the first."""
+    def selected_id(request):
+        """The front port ID in ?cablepath_id=, or None."""
         try:
-            selected = int(request.GET.get('cablepath_id'))
+            return int(request.GET.get('cablepath_id'))
         except (TypeError, ValueError):
-            selected = None
-        return next(((k, p) for k, p in paths if k == selected), paths[0])
+            return None
 
 
 class PartialTraceView(PartialTraceMixin, generic.ObjectView):
@@ -79,21 +80,34 @@ class PartialTraceView(PartialTraceMixin, generic.ObjectView):
     svg_url_name = None
 
     def get_extra_context(self, request, instance):
-        paths = partial_paths(instance)
+        # One path per fiber, keyed by the ID of the port it was walked from
+        paths = {port.pk: path for port, path in partial_paths(fibers(instance)).items()}
         if not paths:
             return {'path': None}
 
-        key, path = self.select_path(request, paths)
+        key = self.selected_id(request)
+        if key not in paths:
+            key = next(iter(paths))
+        path = paths[key]
+        self.warn_if_cut_short(request, path)
         total_length, is_definitive = path.get_total_length()
         svg_url = reverse(self.svg_url_name, kwargs={'pk': instance.pk}) + f'?cablepath_id={key}'
 
         return {
             'path': TracePath(key, path),
-            'related_paths': [RelatedPath(k, p) for k, p in paths],
+            'related_paths': [RelatedPath(k, p) for k, p in paths.items()],
             'total_length': total_length,
             'is_definitive': is_definitive,
             'svg_url': svg_url,
         }
+
+    @staticmethod
+    def warn_if_cut_short(request, path):
+        """NetBox's template says "Trace Completed", so tell when it isn't."""
+        if path.cut_short == LOOP:
+            messages.warning(request, _('This cabling is a loop. The trace shows it once.'))
+        elif path.cut_short == LIMIT:
+            messages.warning(request, _('This trace is cut short: the chain is too long to show in full.'))
 
 
 class PartialTraceSVGView(PartialTraceMixin, generic.ObjectView):
@@ -101,11 +115,15 @@ class PartialTraceSVGView(PartialTraceMixin, generic.ObjectView):
 
     def get(self, request, **kwargs):
         instance = self.get_object(**kwargs)
-        paths = partial_paths(instance)
+
+        # Walk only the fiber to draw, or all to find the first with a path
+        ports = fibers(instance)
+        selected = self.selected_id(request)
+        paths = partial_paths([port for port in ports if port.pk == selected]) or partial_paths(ports)
         if not paths:
             return HttpResponse(status=404)
+        path = next(iter(paths.values()))
 
-        _, path = self.select_path(request, paths)
         try:
             width = int(request.GET.get('width', CABLE_TRACE_SVG_DEFAULT_WIDTH))
         except (TypeError, ValueError):

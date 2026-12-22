@@ -4,6 +4,8 @@ from django.urls import reverse
 from django.utils.html import format_html
 from django.utils.translation import gettext as _
 
+from .paths import LIMIT, LOOP
+
 TRACE_URL_NAMES = {
     'frontport': 'plugins:netbox_patch_paths:frontport_trace',
     'rearport': 'plugins:netbox_patch_paths:rearport_trace',
@@ -14,7 +16,8 @@ def endpoint_label(obj):
     """Short 'device:port' label for a path end."""
     device = getattr(obj, 'device', None)
     if device is not None:
-        return f'{device.name}:{obj.name}'
+        # NetBox makes up a label for a device without a name
+        return f'{device.name or device}:{obj.name}'
     # Circuit terminations, provider networks etc. have no device
     return str(obj)
 
@@ -46,6 +49,21 @@ def trace_button(url, small=True):
     )
 
 
+def csv_safe(text):
+    """Text for a CSV cell that opens as text, never as a formula: a leading ' before a risky first character."""
+    return f"'{text}" if text.startswith(('=', '+', '-', '@', '\t', '\r')) else text
+
+
 def not_connected():
     """Text shown for a path end that reaches no port."""
     return _('(not connected)')
+
+
+def path_splits():
+    """Text for the far end of a NetBox path that divides over several cables."""
+    return _('(path splits)')
+
+
+def cut_short_label(path):
+    """Text shown after a partial path that stopped before the end of the chain, else empty."""
+    return {LOOP: _('(cabling loop)'), LIMIT: _('(trace cut short)')}.get(path.cut_short, '')
