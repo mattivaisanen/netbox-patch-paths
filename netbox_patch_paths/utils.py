@@ -66,4 +66,4 @@ def path_splits():
 
 def cut_short_label(path):
     """Text shown after a partial path that stopped before the end of the chain, else empty."""
-    return {LOOP: _('(cabling loop)'), LIMIT: _('(trace cut short)')}.get(path.cut_short, '')
+    return {LOOP: _('(cable loop)'), LIMIT: _('(incomplete trace)')}.get(path.cut_short, '')

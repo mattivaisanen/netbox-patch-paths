@@ -8,7 +8,9 @@ from netbox.plugins import PluginConfig
 class PatchPathsConfig(PluginConfig):
     name = 'netbox_patch_paths'
     verbose_name = 'Patch Paths'
-    description = 'End-to-end path info and partial traces for patch panel ports.'
+    description = (
+        'Show both ends of the cable path for each patch panel port, including paths that are not complete.'
+    )
     version = '0.2.0'
     author = 'Matti'
     base_url = 'patch-paths'

@@ -54,7 +54,7 @@ A partial trace stops at:
 - the port where it started, when the cabling is a loop, or
 - 64 cables in one direction from the port.
 
-The last two are marked `(cabling loop)` and `(trace cut short)` in the
+The last two are marked `(cable loop)` and `(incomplete trace)` in the
 column, and with a message on the trace page.
 
 ## Performance

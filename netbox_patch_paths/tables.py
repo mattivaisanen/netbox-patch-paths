@@ -195,7 +195,7 @@ class PathEndpointsColumn(tables.Column):
         text = '{} <-> {} {}'.format(
             ', '.join(endpoints.end_text(obj, True) for obj in a_end),
             ', '.join(endpoints.end_text(obj, True) for obj in b_end),
-            _('(partial)'),
+            _('(incomplete)'),
         )
         return csv_safe(f'{text} {cut_short_label(path)}'.strip())
 

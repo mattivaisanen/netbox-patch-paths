@@ -105,9 +105,9 @@ class PartialTraceView(PartialTraceMixin, generic.ObjectView):
     def warn_if_cut_short(request, path):
         """NetBox's template says "Trace Completed", so tell when it isn't."""
         if path.cut_short == LOOP:
-            messages.warning(request, _('This cabling is a loop. The trace shows it once.'))
+            messages.warning(request, _('The cables form a loop. The trace shows the loop once.'))
         elif path.cut_short == LIMIT:
-            messages.warning(request, _('This trace is cut short: the chain is too long to show in full.'))
+            messages.warning(request, _('This trace is incomplete. The cable path is too long to show in full.'))
 
 
 class PartialTraceSVGView(PartialTraceMixin, generic.ObjectView):
