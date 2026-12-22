@@ -18,6 +18,10 @@ class PartialTraceButton(PluginTemplateExtension):
     def buttons(self):
         port = self.context['object']
 
+        # The trace page needs this permission
+        if not self.context['request'].user.has_perm('dcim.view_cable'):
+            return ''
+
         # Ports with a cable already have NetBox's own button (handled by the middleware)
         if port.cable_id or has_native_path(port) or not has_partial_path(port):
             return ''

@@ -9,9 +9,16 @@ button and the Path endpoints column.
 
 FP-A1 has no cable of its own; FP-B1 and FP-C1 are joined by a patch cord.
 """
-from django.test import TestCase
+import csv
+import io
+
+from django.db import connection
+from django.test import Client, TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from circuits.models import Circuit, CircuitTermination, CircuitType, Provider
+from core.models import ObjectType
 from dcim.models import (
     Cable,
     Device,
@@ -24,10 +31,10 @@ from dcim.models import (
     RearPort,
     Site,
 )
-from users.models import User
+from users.models import ObjectPermission, User
 
-from ..paths import cable_hops, has_partial_path, partial_paths
-from ..tables import PathEndpointsColumn
+from ..paths import LOOP, has_partial_path, partial_paths
+from ..tables import PathEndpoints
 
 
 def make_panel(name, site, device_type, role):
@@ -44,6 +51,17 @@ def connect(a, b):
     cable.clean()
     cable.save()
     return cable
+
+
+def column_value(user, port):
+    """The port's Path endpoints cell in an export of the front port list."""
+    client = Client()
+    client.force_login(user)
+    # The current table view is exported, so ask for the column in the URL.
+    url = reverse('dcim:frontport_list')
+    response = client.get(f'{url}?id={port.pk}&include_columns=path_endpoints&export=table')
+    rows = list(csv.DictReader(io.StringIO(response.getvalue().decode())))
+    return rows[0]['Path endpoints']
 
 
 class PartialTraceTest(TestCase):
@@ -69,9 +87,7 @@ class PartialTraceTest(TestCase):
     def test_walks_whole_chain(self):
         # The same chain is found from either end and from the middle.
         for port in (self.fp_a, self.fp_b, self.fp_c):
-            paths = partial_paths(port)
-            self.assertEqual(len(paths), 1)
-            self.assertEqual(cable_hops(paths[0][1]), 2)
+            self.assertEqual(partial_paths([port])[port].cable_count, 2)
             self.assertTrue(has_partial_path(port))
 
     def test_cable_not_connected_ends_chain(self):
@@ -80,9 +96,8 @@ class PartialTraceTest(TestCase):
         updated = Cable.objects.filter(pk=self.fp_b.cable_id).update(status='planned')
         self.assertEqual(updated, 1)
         self.fp_a.refresh_from_db()
-        paths = partial_paths(self.fp_a)
-        self.assertEqual(cable_hops(paths[0][1]), 1)
-        self.assertNotIn('panel-c', PathEndpointsColumn().value(self.fp_a))
+        self.assertEqual(partial_paths([self.fp_a])[self.fp_a].cable_count, 1)
+        self.assertNotIn('panel-c', column_value(self.user, self.fp_a))
 
     def test_native_trace_button_redirects_without_native_path(self):
         response = self.client.get(reverse('dcim:frontport_trace', kwargs={'pk': self.fp_b.pk}))
@@ -102,7 +117,7 @@ class PartialTraceTest(TestCase):
 
         response = self.client.get(reverse('dcim:frontport_trace', kwargs={'pk': self.fp_b.pk}))
         self.assertEqual(response.status_code, 200)
-        self.assertIn('server-1:eth0', PathEndpointsColumn().value(self.fp_b))
+        self.assertIn('server-1:eth0', column_value(self.user, self.fp_b))
 
     def test_header_button_on_port_without_cable(self):
         response = self.client.get(self.fp_a.get_absolute_url())
@@ -110,10 +125,95 @@ class PartialTraceTest(TestCase):
         self.assertContains(response, f'href="{partial_url}"')
 
     def test_column_shows_chain_ends_with_descriptions(self):
-        value = PathEndpointsColumn().value(self.fp_b)
+        value = column_value(self.user, self.fp_b)
         self.assertIn('panel-a:FP1 (panel-a fiber)', value)
         # Behind panel C's front port the rear port has no cable, so the chain ends there.
         self.assertIn('panel-c:RP', value)
+
+    def test_circuit_is_crossed(self):
+        # panel-c's trunk ends at a circuit; the chain goes on at its other side.
+        provider = Provider.objects.create(name='Provider', slug='provider')
+        circuit_type = CircuitType.objects.create(name='Dark fiber', slug='dark-fiber')
+        circuit = Circuit.objects.create(cid='CID-1', provider=provider, type=circuit_type)
+        sides = [CircuitTermination.objects.create(circuit=circuit, term_side=side, termination=self.site)
+                 for side in 'AZ']
+        fp_d, rp_d = make_panel('panel-d', self.site, self.device_type, self.role)
+        connect(RearPort.objects.get(device=self.fp_c.device), sides[0])
+        connect(sides[1], rp_d)
+
+        self.assertIn('panel-d:FP1', column_value(self.user, self.fp_a))
+        self.assertIn('panel-a:FP1', column_value(self.user, fp_d))
+        svg = self.client.get(reverse('plugins:netbox_patch_paths:frontport_trace_svg', kwargs={'pk': self.fp_a.pk}))
+        self.assertIn(b'panel-d', svg.content)
+
+    def test_loop_is_shown_once(self):
+        fp_d, rp_d = make_panel('panel-d', self.site, self.device_type, self.role)
+        fp_e, rp_e = make_panel('panel-e', self.site, self.device_type, self.role)
+        connect(rp_d, rp_e)
+        connect(fp_d, fp_e)
+
+        path = partial_paths([fp_d])[fp_d]
+        self.assertEqual((path.cable_count, path.cut_short), (2, LOOP))
+        response = self.client.get(reverse('plugins:netbox_patch_paths:frontport_trace', kwargs={'pk': fp_d.pk}))
+        self.assertContains(response, 'This cabling is a loop')
+
+    def test_trunk_without_mappings_on_unnamed_device(self):
+        ports = []
+        for _ in range(2):
+            device = Device.objects.create(site=self.site, device_type=self.device_type, role=self.role)
+            ports.append(RearPort.objects.create(device=device, name='Trunk', type='mpo', positions=12))
+        connect(*ports)
+
+        response = self.client.get(reverse('dcim:rearport_trace', kwargs={'pk': ports[0].pk}), follow=True)
+        self.assertContains(response, 'Trace Completed')
+        self.assertContains(response, 'Maker Panel')
+        self.assertNotContains(response, 'None:Trunk')
+
+    def test_limited_user(self):
+        # A user who may only see panel-c's site.
+        other_site = Site.objects.create(name='Site 9', slug='site-9')
+        Device.objects.filter(pk=self.fp_c.device_id).update(site=other_site)
+        user = User.objects.create_user('limited', password='unused')
+
+        def allow(model, constraints=None):
+            permission = ObjectPermission.objects.create(
+                name=model.__name__, actions=['view'], constraints=constraints
+            )
+            permission.object_types.add(ObjectType.objects.get_for_model(model))
+            permission.users.add(user)
+
+        for model in (FrontPort, RearPort):
+            allow(model, {'device__site__slug': 'site-9'})
+        RearPort.objects.filter(device=self.fp_c.device).update(description='panel-c rear')
+
+        # Without permission to view cables: no path, and no trace button.
+        page = reverse('dcim:frontport_list') + '?include_columns=path_endpoints'
+        partial_url = reverse('plugins:netbox_patch_paths:frontport_trace', kwargs={'pk': self.fp_c.pk})
+        self.assertEqual(column_value(user, self.fp_c), '')
+        self.client.force_login(user)
+        self.assertNotContains(self.client.get(page), partial_url)
+
+        # With it: only the port the user may view gets a description and a link.
+        allow(Cable)
+        value = column_value(user, self.fp_c)
+        self.assertIn('panel-a:FP1', value)
+        self.assertNotIn('panel-a fiber', value)
+        self.assertIn('panel-c:RP (panel-c rear)', value)
+        response = self.client.get(page)
+        self.assertContains(response, partial_url)
+        self.assertNotContains(response, self.fp_a.get_absolute_url())
+
+    def test_queries_do_not_grow_with_rows(self):
+        def count_queries(ports):
+            with CaptureQueriesContext(connection) as queries:
+                PathEndpoints([port.pk for port in ports], self.user)
+            return len(queries)
+
+        few = count_queries([self.fp_a])
+        for number in range(3):
+            fronts = [make_panel(f'extra-{number}-{side}', self.site, self.device_type, self.role) for side in 'ab']
+            connect(fronts[0][1], fronts[1][1])
+        self.assertLessEqual(count_queries(FrontPort.objects.all()), few)
 
 
 class MixedTrunkTest(TestCase):
@@ -162,7 +262,7 @@ class MixedTrunkTest(TestCase):
         port = self.fronts[('panel-x', 2)]
         response = self.client.get(reverse('dcim:frontport_trace', kwargs={'pk': port.pk}))
         self.assertRedirects(response, reverse('plugins:netbox_patch_paths:frontport_trace', kwargs={'pk': port.pk}))
-        self.assertIn('(partial)', PathEndpointsColumn().value(port))
+        self.assertIn('(partial)', column_value(self.user, port))
 
         # Fiber 2's far front port has no cable: it gets the header button.
         far = self.fronts[('panel-y', 2)]
@@ -173,7 +273,22 @@ class MixedTrunkTest(TestCase):
         port = self.fronts[('panel-x', 1)]
         response = self.client.get(reverse('dcim:frontport_trace', kwargs={'pk': port.pk}))
         self.assertEqual(response.status_code, 200)
-        self.assertIn('panel-y-server:eth0', PathEndpointsColumn().value(port))
+        self.assertIn('panel-y-server:eth0', column_value(self.user, port))
+
+    def test_split_path_is_not_shown_as_unconnected(self):
+        # panel-w leads to the middle of a trunk: NetBox can't choose a fiber.
+        site, device_type, role = self.cord_panel.site, self.cord_panel.device_type, self.cord_panel.role
+        front, rear = make_panel('panel-w', site, device_type, role)
+        trunk = RearPort.objects.create(device=self.cord_panel, name='Trunk', type='mpo', positions=2)
+        for position in (1, 2):
+            fiber = FrontPort.objects.create(device=self.cord_panel, name=f'Fiber {position}', type='lc')
+            PortMapping.objects.create(front_port=fiber, front_port_position=1,
+                                       rear_port=trunk, rear_port_position=position)
+        connect(rear, trunk)
+        server = Device.objects.create(name='server-w', site=site, device_type=device_type, role=role)
+        connect(Interface.objects.create(device=server, name='eth0', type='10gbase-x-sfpp'), front)
+
+        self.assertEqual(column_value(self.user, front), 'server-w:eth0 <-> (path splits)')
 
     def test_rear_port_with_a_native_fiber_shows_native_trace(self):
         # Known limit: the trunk's own trace button shows NetBox's trace.

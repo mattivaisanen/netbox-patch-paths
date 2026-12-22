@@ -9,8 +9,7 @@ How the plugin is put together, and why.
   and generic views. No monkey-patching.
 - **NetBox's tracing is never changed.** NetBox builds and stores
   `CablePath`s only from endpoints. The plugin does not add paths to the
-  database; it walks panel-only chains itself and builds an unsaved
-  `CablePath` to draw them.
+  database; it walks panel-only chains itself.
 - **Nothing stored.** No models, no migrations. Removing the plugin leaves
   NetBox as it was.
 - **No dependencies** beyond what NetBox installs.
@@ -19,7 +18,7 @@ How the plugin is put together, and why.
 
 | Module | Responsibility |
 |---|---|
-| `paths.py` | The chain walker: `partial_path()`, `partial_paths()`, `has_partial_path()`, `has_native_path()`. |
+| `paths.py` | The chain walker (`Cabling`, `Walk`, `partial_paths()`) and the lookups of NetBox's own paths (`native_paths()`). |
 | `middleware.py` | Redirects NetBox's front/rear port trace URL to the partial trace when NetBox has no path and a chain exists. |
 | `views.py` | The partial trace page and its SVG, using NetBox's `dcim/cable_trace.html` and `CableTraceSVG`. |
 | `tables.py` | The **Path endpoints** column on `FrontPortTable` and `DeviceFrontPortTable`. |
@@ -29,35 +28,49 @@ How the plugin is put together, and why.
 
 ## The walker
 
-`_walk()` alternates two steps from a list of `(port, position)` pairs:
+A `Walk` alternates two steps from a list of `(port, position)` pairs:
 
 - **LINK**: follow the cable on each port to its far terminations.
-  Cables with a profile go through `cable.profile_class()
-  .get_peer_terminations()`, so shuffles and breakouts map positions the
-  way NetBox does. Cables without one keep the position.
-- **MAP**: follow `PortMapping` to the other side of the panel (front to
-  rear, or rear to front), matching positions on multi-position ports.
+  Cables with a profile go through `get_mapped_position()` of their
+  profile class, so shuffles and breakouts map positions the way NetBox
+  does. Cables without one keep the position.
+- **CROSS**: follow `PortMapping` to the other side of the panel (front to
+  rear, or rear to front), matching positions on multi-position ports. A
+  circuit termination leads to the other termination of the circuit.
 
-It stops at a port with no cable, at a port with no mapping (an endpoint),
-at a repeated set of pairs (a loop) or after `MAX_HOPS`.
+It stops at a port with no cable, at a port with no other side (an
+endpoint), at a set of pairs it has already been at (a loop) or after
+`MAX_CABLES`.
 
-`partial_path()` walks once to find one end, then walks back from there
-to the other end, so the result covers the whole chain whichever port it
-started from. If the clicked port is in the far half, it walks once more
-from the other end, so the drawing starts nearest the clicked port, as a
-native trace starts at its origin.
+**Queries.** `_finish()` moves many walks forward side by side. Before each
+round, `Cabling` loads the mappings, cable ends and ports that all of them
+need, and keeps them. The number of queries depends on the longest chain,
+not on the number of ports. Keep it that way: no queries in
+`Walk.advance()`.
 
-The steps are wrapped in an unsaved `CablePath` (`_to_cablepath()`), with
-`_nodes` set by hand because `save()` normally sets it and
-`get_total_length()` reads it. Steps are padded to whole (near, cable,
-far) segments, the shape `PathEndpoint.trace()` returns.
+`partial_paths()` walks each port to one end, then from there back to the
+other end, so the result covers the whole chain whichever port it started
+from. If the port is in the far half, it walks once more from the other
+end, so the drawing starts nearest the port, as a native trace starts at
+its origin. The later walks mostly use what the first one loaded.
+
+## The column
+
+`PathEndpoints` works out all rows of the page the first time a cell is
+rendered, and is kept on the table. An export has every row, not only the
+page, so it goes in batches.
+
+The column needs `dcim.view_cable`, like the trace page. Names of ports the
+user may not view are shown, as in NetBox's **Link Peers** column, but
+without their description or a link.
 
 ## Drawing
 
 `CableTraceSVG` needs an origin with `trace()`. `TraceOrigin` gives it the
-unsaved path's objects in threes. `TracePath` and `RelatedPath` stand in
-for the saved paths the trace template expects, so **Total segments**
-counts real cable hops, not the padding.
+steps of the walk in threes: near ends, cables, far ends. `TracePath` and
+`RelatedPath` stand in for the saved paths the trace template expects.
+**Total length** is NetBox's own calculation, on a `CablePath` that is
+never saved.
 
 The SVG reads `cable_trace.css` from `STATIC_ROOT`, so tests need
 `collectstatic` first (the CI workflow runs it).
@@ -67,8 +80,8 @@ The SVG reads `cable_trace.css` from `STATIC_ROOT`, so tests need
 NetBox's trace button is a link to `dcim:frontport_trace` or
 `dcim:rearport_trace`. Plugins may not change NetBox's templates, so
 `PartialTraceRedirectMiddleware.process_view()` catches GET requests to
-those two views and redirects only when the user can view the port,
-NetBox has no path through it, and a cabled chain exists. Every other
+those two views and redirects only when the user can view cables and the
+port, NetBox has no path through it, and a cabled chain exists. Every other
 request passes through after one dictionary lookup.
 
 NetBox shows no trace button on a port without a cable, so
@@ -80,10 +93,12 @@ small one.
 These are not part of NetBox's plugin API. Check them after each NetBox
 release:
 
-- `CablePath._nodes` and the `_nodes__contains` lookup
+- `CablePath.path`, `CablePath._nodes` and its `__contains` and `__overlap`
+  lookups
 - `PortMapping` and its `front_port_position` / `rear_port_position`
-- `Cable.profile_class().get_peer_terminations()` and `cable_positions`
-- `dcim.utils.object_to_path_node`
+- `Cable.profile_class().get_mapped_position()`, `cable_connector`,
+  `cable_positions` and `opposite_cable_end`
+- `dcim.utils.object_to_path_node` and `decompile_path_node`
 - `dcim.svg.CableTraceSVG` and the context of `dcim/cable_trace.html`
 - `dcim.tables.FrontPortTable` and `DeviceFrontPortTable`
 
@@ -95,12 +110,20 @@ python manage.py collectstatic --no-input
 python manage.py test netbox_patch_paths
 ```
 
-The workflow in `.github/workflows/test.yml` runs these on pull requests
-that change code, against the oldest supported NetBox release only, to
-save Actions minutes.
+The workflow in `.github/workflows/test.yml` runs these and `ruff` on pull
+requests that change code, on the newest NetBox release. Run it by hand
+before a release to test the oldest supported release too.
 
 ## Lint
 
 ```bash
 ruff check .
 ```
+
+## Releasing
+
+1. In the pull request, set the version in `pyproject.toml` and
+   `netbox_patch_paths/__init__.py`, and date the changelog entry.
+2. After merging, run the **Test** workflow by hand.
+3. Tag the merge commit `vX.Y.Z` and publish a GitHub release with the
+   changelog entry as its text.

@@ -10,9 +10,13 @@ What the column shows:
 
 | Port | Column |
 |---|---|
-| On a NetBox path (an interface or circuit at one end or both) | Both endpoints, linked. An open end shows `(not connected)`. |
-| On a panel-only chain | A trace button and the two outermost ports of the chain, with their descriptions. |
+| On a NetBox path (an interface or other endpoint at one end or both) | Both endpoints, linked. An open end shows `(not connected)`. Where NetBox can't tell which cable to follow, it shows `(path splits)`. |
+| On a panel-only chain, also through circuits | A trace button and the two outermost ports of the chain, with their descriptions. |
 | Not cabled, and no cable behind it | `—` |
+
+The column needs permission to view cables, the same as NetBox's trace
+page. Without it every row shows `—`. End ports the user may not view are
+named, but without a link or description.
 
 A link between two interfaces is stored by NetBox once in each direction;
 the column shows it once.
@@ -45,15 +49,20 @@ A partial trace stops at:
 - a port with no cable (or one marked as connected),
 - a cable whose status isn't **Connected** (planned or decommissioning),
 - a cable whose far end can't be followed (an empty breakout leg),
-- an interface or other endpoint, or
-- 64 hops, as a guard against cabling loops.
+- a circuit that has no other side in NetBox, or no cable there,
+- an interface or other endpoint,
+- the port where it started, when the cabling is a loop, or
+- 64 cables in one direction from the port.
+
+The last two are marked `(cabling loop)` and `(trace cut short)` in the
+column, and with a message on the trace page.
 
 ## Performance
 
 Nothing is stored: every value is worked out when the page loads, so it
-always matches the cabling. The cost is a few database queries per row,
-and only while the column is shown. A 48-port panel tab loads noticeably
-slower with it on. The column can't be sorted, filtered or searched.
+always matches the cabling. All rows on a page are worked out together, so
+the number of database queries depends on the longest chain, not on the
+number of rows. The column can't be sorted, filtered or searched.
 
 ## "Mark connected"
 

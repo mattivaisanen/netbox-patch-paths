@@ -33,6 +33,10 @@ class PartialTraceRedirectMiddleware:
         if request.method != 'GET' or match is None or match.view_name not in TRACE_VIEWS:
             return None
 
+        # Without this permission both trace pages answer "permission denied"
+        if not request.user.has_perm('dcim.view_cable'):
+            return None
+
         # Only look at ports the user is allowed to see
         model = TRACE_VIEWS[match.view_name]
         port = model.objects.restrict(request.user, 'view').filter(pk=view_kwargs.get('pk')).first()
