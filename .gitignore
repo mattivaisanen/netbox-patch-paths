@@ -10,7 +10,7 @@ venv/
 .ruff_cache/
 dump.rdb
 
-# Local assistant files
+# Local files
 CLAUDE.md
 CLAUDE.local.md
 .claude/

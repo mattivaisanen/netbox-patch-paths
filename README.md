@@ -4,34 +4,35 @@ A NetBox plugin that shows where patch panel ports lead, and traces fibers
 that run between patch panels only.
 
 NetBox only knows the path of a cable when one end of it reaches an
-endpoint, such as a device interface or a circuit. Many fibers run from
-patch panel to patch panel, with the equipment at the ends not in NetBox.
-For those, NetBox's **Trace** button shows "No paths found", and the
+endpoint, such as a device interface. Many fibers run from patch panel to
+patch panel, with the equipment at the ends not in NetBox. For those, NetBox's **Trace** button shows "No paths found", and the
 front port list only shows the next panel, not where the fiber ends.
 
-This plugin fills both gaps:
+This plugin fills both gaps, for anyone who documents patch panels or fiber
+in NetBox.
 
-- **Path endpoints column.** Front port tables get a column that shows
-  both ends of each port's path, on every panel the path crosses. Ports
-  with a NetBox path show its real endpoints. Ports on a panel-only chain
-  show the two outermost panel ports and their descriptions, so a
-  description written once at each end shows on every panel in between.
-- **Partial trace.** On panel-only chains, the trace button opens a trace
-  that follows the cables and port mappings to both ends. It uses NetBox's
-  own trace page and drawing, so it looks like a normal trace.
+![The Path endpoints column on a patch panel's Front Ports tab](docs/path-endpoints.png)
 
-NetBox's own tracing is never changed. When NetBox has a path for a port,
-you always get NetBox's trace.
+## What it does
+
+- **Path endpoints column:** front port tables show both ends of each
+  port's path, with the descriptions of the end ports, on every panel the
+  path crosses.
+- **Partial trace:** the trace button follows panel-only chains through
+  cables, panels and circuits to both ends, on NetBox's own trace page.
+- **NetBox's tracing is unchanged:** when NetBox has a path for a port, you
+  always get NetBox's trace.
 
 ## Requirements
 
-- NetBox 4.7 or later
+NetBox 4.7 or later (tested on 4.7.0 and 4.7.7). On an older NetBox the
+plugin is skipped with a warning and NetBox starts without it.
 
 ## Installation
 
 ```bash
 source /opt/netbox/venv/bin/activate
-pip install git+https://github.com/mattivaisanen/netbox-patch-paths.git
+pip install git+https://github.com/mattivaisanen/netbox-patch-paths.git@v0.2.0
 ```
 
 Add the plugin to `configuration.py`:
@@ -46,7 +47,14 @@ Then restart NetBox:
 sudo systemctl restart netbox
 ```
 
-The plugin stores nothing, so there is no `migrate` step.
+The plugin stores nothing, so there is no `migrate` step. To see the new column,
+open a device's **Front Ports** tab, choose **Configure Table** and add
+**Path endpoints**.
+
+## Upgrading
+
+Run the `pip install` command above with the new version and restart
+NetBox. Check the [changelog](CHANGELOG.md) first.
 
 ## Uninstalling
 
@@ -61,4 +69,4 @@ Remove `netbox_patch_paths` from `PLUGINS`, restart NetBox, then run
 
 ## License
 
-Apache 2.0
+Apache 2.0. Copyright 2026 Matti.
