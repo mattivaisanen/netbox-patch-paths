@@ -23,6 +23,8 @@ Changed:
   links are shown only for ports the user may view.
 - The column loads much faster: a page needs about the same number of
   database queries however many rows it has.
+- All texts are reviewed and use clear, standard English. (partial) in the
+  **Path endpoints** column is now (incomplete).
 
 Fixed:
 

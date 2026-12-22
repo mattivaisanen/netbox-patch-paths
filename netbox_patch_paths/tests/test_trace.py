@@ -155,7 +155,7 @@ class PartialTraceTest(TestCase):
         path = partial_paths([fp_d])[fp_d]
         self.assertEqual((path.cable_count, path.cut_short), (2, LOOP))
         response = self.client.get(reverse('plugins:netbox_patch_paths:frontport_trace', kwargs={'pk': fp_d.pk}))
-        self.assertContains(response, 'This cabling is a loop')
+        self.assertContains(response, 'The cables form a loop')
 
     def test_trunk_without_mappings_on_unnamed_device(self):
         ports = []
@@ -262,7 +262,7 @@ class MixedTrunkTest(TestCase):
         port = self.fronts[('panel-x', 2)]
         response = self.client.get(reverse('dcim:frontport_trace', kwargs={'pk': port.pk}))
         self.assertRedirects(response, reverse('plugins:netbox_patch_paths:frontport_trace', kwargs={'pk': port.pk}))
-        self.assertIn('(partial)', column_value(self.user, port))
+        self.assertIn('(incomplete)', column_value(self.user, port))
 
         # Fiber 2's far front port has no cable: it gets the header button.
         far = self.fronts[('panel-y', 2)]
