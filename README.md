@@ -16,8 +16,10 @@ in NetBox.
 ## What it does
 
 - **Link peers and path endpoints in one column:** front port tables show
-  the link peer of each port. A port without one shows both ends of the
-  path behind it.
+  the link peer of each port. A port without one shows where the
+  path behind it ends.
+- **Connection of interfaces:** when the path from an interface ends at a
+  patch panel, the **Connection** column shows the last port it reaches.
 - **Trace from ports without a cable:** the trace button also works on a
   front port that has nothing connected, when its rear port leads
   somewhere.

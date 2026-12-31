@@ -6,8 +6,8 @@ How the plugin is put together, and why.
 
 - **NetBox 4.7+ only**, through documented plugin extension points:
   plugin middleware, `PluginTemplateExtension`, `register_table_column`
-  and generic views. The one exception is `value_link_peer()`, see
-  [The column](#the-column).
+  and generic views. The one exception is the export methods, see
+  [The columns](#the-columns).
 - **NetBox's tracing is never changed.** NetBox builds and stores
   `CablePath`s only from endpoints. The plugin does not add paths to the
   database; it walks panel-only chains itself.
@@ -19,10 +19,10 @@ How the plugin is put together, and why.
 
 | Module | Responsibility |
 |---|---|
-| `paths.py` | The chain walker (`Cabling`, `Walk`, `partial_paths()`) and the lookups of NetBox's own paths (`native_paths()`). |
+| `paths.py` | The chain walker (`Cabling`, `Walk`, `partial_paths()`) and the lookups of NetBox's own paths (`native_paths()`, `furthest_points()`). |
 | `middleware.py` | Redirects NetBox's front/rear port trace URL to the partial trace when NetBox has no path and a chain exists. |
 | `views.py` | The partial trace page and its SVG, using NetBox's `dcim/cable_trace.html` and `CableTraceSVG`. |
-| `tables.py` | The link peer column on `FrontPortTable` and `DeviceFrontPortTable`, and the trace button in the rows of `DeviceFrontPortTable`. |
+| `tables.py` | The link peer column on `FrontPortTable` and `DeviceFrontPortTable`, the trace button in the rows of `DeviceFrontPortTable`, and the connection column on `InterfaceTable` and `DeviceInterfaceTable`. |
 | `template_content.py` | The header **Trace** button on ports without a cable of their own. |
 | `utils.py` | Labels, the partial trace URL and the trace button HTML. |
 | `urls.py` | Trace and SVG URLs for front and rear ports. |
@@ -55,7 +55,7 @@ from. If the port is in the far half, it walks once more from the other
 end, so the drawing starts nearest the port, as a native trace starts at
 its origin. The later walks mostly use what the first one loaded.
 
-## The column
+## The columns
 
 A column registered under the name of a NetBox column replaces it.
 `LinkPeerColumn` is registered as `link_peer`, so it keeps the place and the
@@ -64,10 +64,14 @@ there is a link peer, and the path endpoints when there is none.
 
 Exports call the table's `value_link_peer()` method instead of the column,
 and a registered column cannot change that. `tables.py` therefore wraps that
-method on `FrontPortTable`.
+method on `FrontPortTable`, and `value_connection()` on `InterfaceTable`.
 
-`PathEndpoints` works out all rows of the page the first time a cell is
-rendered, and is kept on the table. An export has every row, not only the
+`ConnectionColumn` replaces `connection` in the same way. A cabled interface always
+has a NetBox path, also when it is incomplete, so `furthest_points()` reads
+the last port from it and does no walking.
+
+`PathEndpoints` and `FurthestPoints` work out all rows of the page the first time a cell is
+rendered, and are kept on the table. An export has every row, not only the
 page, so it goes in batches.
 
 The column needs `dcim.view_cable`, like the trace page. Names of devices
@@ -117,8 +121,10 @@ release:
   `draw_far_objects()`, and the context of `dcim/cable_trace.html`
 - `dcim.tables.FrontPortTable` and `DeviceFrontPortTable`, their `link_peer`
   and `actions` columns, and `FrontPortTable.value_link_peer()` (wrapped)
-- `FRONTPORT_BUTTONS` and `LINKTERMINATION` in `dcim.tables.template_code`,
-  and the disabled trace button in the former
+- `dcim.tables.InterfaceTable` and `DeviceInterfaceTable`, their `connection`
+  column, and `InterfaceTable.value_connection()` (wrapped)
+- `FRONTPORT_BUTTONS`, `LINKTERMINATION` and `INTERFACE_LINKTERMINATION` in `dcim.tables.template_code`,
+  and the disabled trace button in the first
 
 ## Tests
 

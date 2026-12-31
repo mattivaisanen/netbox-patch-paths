@@ -54,15 +54,15 @@ def connect(a, b):
     return cable
 
 
-def column_value(user, port):
-    """The port's link peer cell in an export of the front port list."""
+def column_value(user, port, column='link_peer', title='Link Peers / Path Endpoints'):
+    """The port's cell for one column in an export of its list."""
     client = Client()
     client.force_login(user)
     # The current table view is exported, so ask for the column in the URL.
-    url = reverse('dcim:frontport_list')
-    response = client.get(f'{url}?id={port.pk}&include_columns=link_peer&export=table')
+    url = reverse(f'dcim:{port._meta.model_name}_list')
+    response = client.get(f'{url}?id={port.pk}&include_columns={column}&export=table')
     rows = list(csv.DictReader(io.StringIO(response.getvalue().decode())))
-    return rows[0]['Link Peers / Path Endpoints']
+    return rows[0][title]
 
 
 class PartialTraceTest(TestCase):
@@ -121,11 +121,38 @@ class PartialTraceTest(TestCase):
         self.assertEqual(response.status_code, 200)
 
         # The path ends at panel A's front port, which has no cable: its trace buttons open NetBox's trace.
-        self.assertIn('server-1 > eth0', column_value(self.user, self.fp_a))
+        self.assertEqual(column_value(self.user, self.fp_a), 'server-1 > eth0')
         native_url = reverse('dcim:frontport_trace', kwargs={'pk': self.fp_a.pk})
         self.assertContains(self.client.get(self.fp_a.get_absolute_url()), f'href="{native_url}"')
         tab = self.client.get(reverse('dcim:device_frontports', kwargs={'pk': self.fp_a.device_id}))
         self.assertContains(tab, f'href="{native_url}"')
+
+    def test_interface_connection_shows_the_furthest_port(self):
+        server, switch = (
+            Device.objects.create(name=name, site=self.site, device_type=self.device_type, role=self.role)
+            for name in ('server-1', 'switch-1')
+        )
+        eth0 = Interface.objects.create(device=server, name='eth0', type='10gbase-x-sfpp')
+        uplink = Interface.objects.create(device=switch, name='uplink', type='10gbase-x-sfpp')
+        connect(eth0, self.fp_a)
+
+        # The path ends at panel C: NetBox's own column would be empty.
+        rear_c = RearPort.objects.get(device=self.fp_c.device)
+        self.assertEqual(column_value(self.user, eth0, 'connection', 'Connection'), 'panel-c > RP')
+        tab = self.client.get(reverse('dcim:device_interfaces', kwargs={'pk': server.pk}))
+        self.assertContains(tab, rear_c.get_absolute_url())
+        self.assertNotContains(tab, self.fp_a.get_absolute_url())
+
+        # Without permission to view cables: only what NetBox shows.
+        user = User.objects.create_user('limited', password='unused')
+        permission = ObjectPermission.objects.create(name='Interfaces', actions=['view'])
+        permission.object_types.add(ObjectType.objects.get_for_model(Interface))
+        permission.users.add(user)
+        self.assertEqual(column_value(user, eth0, 'connection', 'Connection'), '')
+
+        # An endpoint at the far end is shown by NetBox itself.
+        connect(rear_c, uplink)
+        self.assertEqual(column_value(self.user, eth0, 'connection', 'Connection'), 'switch-1 > uplink')
 
     def test_header_button_on_port_without_cable(self):
         response = self.client.get(self.fp_a.get_absolute_url())
@@ -160,10 +187,9 @@ class PartialTraceTest(TestCase):
     def test_column_shows_link_peer_or_chain_ends(self):
         self.assertEqual(column_value(self.user, self.fp_b), 'panel-c > FP1')
 
-        value = column_value(self.user, self.fp_a)
-        self.assertIn('panel-a > FP1', value)
         # Behind panel C's front port the rear port has no cable, so the chain ends there.
-        self.assertIn('panel-c > RP', value)
+        # The other end is the port itself, which is left out.
+        self.assertEqual(column_value(self.user, self.fp_a), 'panel-c > RP (incomplete)')
 
     def test_circuit_is_crossed(self):
         # panel-c's trunk ends at a circuit; the chain goes on at its other side.
@@ -228,11 +254,9 @@ class PartialTraceTest(TestCase):
         self.client.force_login(user)
         self.assertNotContains(self.client.get(page), partial_url)
 
-        # With it: only the port the user may view gets a link.
+        # With it: the far end is named, but has no link.
         allow(Cable)
-        value = column_value(user, self.fp_a)
-        self.assertIn('panel-a > FP1', value)
-        self.assertIn('panel-c > RP', value)
+        self.assertIn('panel-c > RP', column_value(user, self.fp_a))
         response = self.client.get(page)
         self.assertContains(response, partial_url)
         self.assertNotContains(response, rear.get_absolute_url())

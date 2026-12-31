@@ -23,7 +23,7 @@ class PatchPathsConfig(PluginConfig):
 
     def ready(self):
         super().ready()
-        from . import tables  # noqa: F401 (changes the front port tables)
+        from . import tables  # noqa: F401 (changes the front port and interface tables)
 
 
 config = PatchPathsConfig

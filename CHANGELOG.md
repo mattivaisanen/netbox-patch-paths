@@ -7,6 +7,8 @@ New:
 - The trace button on a device's **Front Ports** tab works on a port without
   a cable, when there is a path behind it. The port's own page has the
   button also when NetBox has a path.
+- The **Connection** column of an interface shows the last port the path
+  reaches when it ends at a patch panel. It was empty before.
 
 Changed:
 
@@ -17,6 +19,8 @@ Changed:
   `link_peer`; `path_endpoints` no longer exists.
 - Path endpoints look like link peers, with a link to the device and to the
   port, and no longer include the descriptions of the ports.
+- A port that is itself one of the ends is left out of its own row, so the
+  row shows only the other end.
 
 Fixed:
 
