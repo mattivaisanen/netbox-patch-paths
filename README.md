@@ -11,13 +11,16 @@ front port list only shows the next panel, not where the fiber ends.
 This plugin fills both gaps, for anyone who documents patch panels or fiber
 in NetBox.
 
-![The Path endpoints column on a patch panel's Front Ports tab](docs/path-endpoints.png)
+![The Link Peers / Path Endpoints column on a patch panel's Front Ports tab](docs/path-endpoints.png)
 
 ## What it does
 
-- **Path endpoints column:** front port tables show both ends of each
-  port's path, with the descriptions of the end ports, on every panel the
-  path crosses.
+- **Link peers and path endpoints in one column:** front port tables show
+  the link peer of each port. A port without one shows both ends of the
+  path behind it.
+- **Trace from ports without a cable:** the trace button also works on a
+  front port that has nothing connected, when its rear port leads
+  somewhere.
 - **Partial trace:** the trace button follows panel-only chains through
   cables, panels and circuits to both ends, on NetBox's own trace page.
 - **NetBox's tracing is unchanged:** when NetBox has a path for a port, you
@@ -47,9 +50,10 @@ Then restart NetBox:
 sudo systemctl restart netbox
 ```
 
-The plugin stores nothing, so there is no `migrate` step. To see the new column,
-open a device's **Front Ports** tab, choose **Configure Table** and add
-**Path endpoints**.
+The plugin stores nothing, so there is no `migrate` step. The column
+takes the place of **Link Peers** on a device's **Front Ports** tab. If you
+have hidden that column, choose **Configure Table** and add
+**Link Peers / Path Endpoints**.
 
 ## Upgrading
 

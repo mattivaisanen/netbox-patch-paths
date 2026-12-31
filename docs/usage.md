@@ -1,31 +1,27 @@
 # Using the plugin
 
-## The Path endpoints column
+## The Link Peers / Path Endpoints column
 
-Open a device's **Front Ports** tab (or **Devices → Front Ports**), choose
-**Configure Table** and add **Path endpoints**. The choice is saved per
-user and applies to every panel.
+This column replaces NetBox's **Link Peers** column on a device's **Front
+Ports** tab and in **Devices → Front Ports**. It is shown on the tab by
+default. In the list, choose **Configure Table** and add it. The choice is
+saved per user.
 
 What the column shows:
 
 | Port | Column |
 |---|---|
-| On a NetBox path (an interface or other endpoint at one end or both) | Both endpoints, linked. An open end shows `(not connected)`. Where NetBox can't tell which cable to follow, it shows `(path splits)`. |
-| On a panel-only chain, also through circuits | A trace button and the two outermost ports of the chain, with their descriptions. |
+| Has a link peer | The link peer, as in NetBox. |
+| No link peer, on a NetBox path (an interface or other endpoint at one end or both) | Both endpoints, each as device and port like a link peer. An open end shows `(not connected)`. Where NetBox can't tell which cable to follow, it shows `(path splits)`. |
+| No link peer, on a panel-only chain, also through circuits | The two outermost ports of the chain. |
 | Not cabled, and no cable behind it | `—` |
 
-The column needs permission to view cables, the same as NetBox's trace
-page. Without it every row shows `—`. End ports the user may not view are
-named, but without a link or description.
+The path endpoints need permission to view cables, the same as NetBox's
+trace page. Without it a port with no link peer shows `—`. Devices and ports
+that the user may not view are named, but without a link.
 
 A link between two interfaces is stored by NetBox once in each direction;
 the column shows it once.
-
-### Naming panel-only fibers
-
-Write what a fiber is for in the **description** of the port at each end
-of the chain. The column shows both descriptions on every panel the fiber
-crosses, so there is nothing to copy from panel to panel.
 
 ## Tracing
 
@@ -33,7 +29,7 @@ crosses, so there is nothing to copy from panel to panel.
 |---|---|
 | Has a NetBox path | Opens NetBox's own trace, unchanged. |
 | Has a cable, but no NetBox path | NetBox's trace button opens the partial trace instead of "No paths found". |
-| No cable of its own (only the trunk behind it is cabled) | NetBox shows no button here, so the plugin adds a **Trace** button to the page header and to the Path endpoints column. |
+| No cable of its own (only the trunk behind it is cabled) | NetBox shows no button here, so the plugin adds a **Trace** button to the page header. On a device's **Front Ports** tab it takes the place of the disabled trace button, and in **Devices → Front Ports** it is in the column. It opens NetBox's trace if there is one, otherwise the partial trace. |
 
 The partial trace is drawn from the end nearest the port you opened.
 

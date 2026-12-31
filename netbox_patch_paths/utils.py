@@ -22,9 +22,20 @@ def endpoint_label(obj):
     return str(obj)
 
 
+def link_peer_label(obj):
+    """'device > port' label, as in NetBox's own exports of link peers."""
+    parent = getattr(obj, 'parent_object', None)
+    return f'{parent} > {obj}' if parent else str(obj)
+
+
 def partial_trace_url(port):
     """URL of the plugin's partial trace page for a front or rear port."""
     return reverse(TRACE_URL_NAMES[port._meta.model_name], kwargs={'pk': port.pk})
+
+
+def native_trace_url(port):
+    """URL of NetBox's own trace page for a front or rear port."""
+    return reverse(f'dcim:{port._meta.model_name}_trace', kwargs={'pk': port.pk})
 
 
 def trace_button(url, small=True):
