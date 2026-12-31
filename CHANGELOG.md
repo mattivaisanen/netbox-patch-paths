@@ -15,6 +15,7 @@ Changed:
   none. It takes the place of **Link Peers**: if you have hidden that column,
   add it again with **Configure Table**. In exports and links the column is
   `link_peer`; `path_endpoints` no longer exists.
+- The path endpoints no longer include the descriptions of the ports.
 
 Fixed:
 

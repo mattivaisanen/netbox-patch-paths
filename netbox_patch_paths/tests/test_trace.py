@@ -42,7 +42,7 @@ def make_panel(name, site, device_type, role):
     """A one-port patch panel: front port 1 mapped to a single-position rear port."""
     panel = Device.objects.create(name=name, site=site, device_type=device_type, role=role)
     rear = RearPort.objects.create(device=panel, name='RP', type='lc', positions=1)
-    front = FrontPort.objects.create(device=panel, name='FP1', type='lc', description=f'{name} fiber')
+    front = FrontPort.objects.create(device=panel, name='FP1', type='lc')
     PortMapping.objects.create(front_port=front, front_port_position=1, rear_port=rear, rear_port_position=1)
     return front, rear
 
@@ -159,7 +159,7 @@ class PartialTraceTest(TestCase):
         self.assertEqual(column_value(self.user, self.fp_b), 'panel-c > FP1')
 
         value = column_value(self.user, self.fp_a)
-        self.assertIn('panel-a:FP1 (panel-a fiber)', value)
+        self.assertIn('panel-a:FP1', value)
         # Behind panel C's front port the rear port has no cable, so the chain ends there.
         self.assertIn('panel-c:RP', value)
 
@@ -218,7 +218,6 @@ class PartialTraceTest(TestCase):
         for model in (FrontPort, RearPort):
             allow(model, {'device__site__slug': 'site-9'})
         rear = RearPort.objects.get(device=self.fp_c.device)
-        RearPort.objects.filter(pk=rear.pk).update(description='panel-c rear')
 
         # Without permission to view cables: no path, and no trace button.
         page = reverse('dcim:frontport_list') + '?include_columns=link_peer'
@@ -227,12 +226,11 @@ class PartialTraceTest(TestCase):
         self.client.force_login(user)
         self.assertNotContains(self.client.get(page), partial_url)
 
-        # With it: only the port the user may view gets a description and a link.
+        # With it: only the port the user may view gets a link.
         allow(Cable)
         value = column_value(user, self.fp_a)
-        self.assertIn('panel-a:FP1 (panel-a fiber)', value)
+        self.assertIn('panel-a:FP1', value)
         self.assertIn('panel-c:RP', value)
-        self.assertNotIn('panel-c rear', value)
         response = self.client.get(page)
         self.assertContains(response, partial_url)
         self.assertNotContains(response, rear.get_absolute_url())

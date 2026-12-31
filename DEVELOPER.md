@@ -72,7 +72,7 @@ page, so it goes in batches.
 
 The column needs `dcim.view_cable`, like the trace page. Names of ports the
 user may not view are shown, as in NetBox's **Link Peers** column, but
-without their description or a link.
+without a link.
 
 ## Drawing
 

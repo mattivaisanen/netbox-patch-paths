@@ -5,8 +5,7 @@ The link peer column shows the link peers, as in NetBox. A port without any
 shows the ends of the path behind it instead:
 
 - Port with a native CablePath: the two endpoints NetBox knows about.
-- Port in a patch panel chain without endpoints: the two ends of the chain,
-  with their descriptions.
+- Port in a patch panel chain without endpoints: the two ends of the chain.
 
 On a device's Front Ports tab, the trace button that NetBox disables on a port
 without a cable works when there is a path behind the port.
@@ -119,20 +118,12 @@ class PathEndpoints:
             return partial_trace_url(port)
         return None
 
-    def end_text(self, obj, with_description=False):
-        """Plain-text label for one path end, with its description if the user may see the port."""
-        label = endpoint_label(obj)
-        description = getattr(obj, 'description', '')
-        if with_description and description and self.can_view(obj):
-            return f'{label} ({description})'
-        return label
-
-    def end_html(self, end, with_description=False):
+    def end_html(self, end):
         """Comma separated labels, linked when the user may open the port."""
         return format_html_join(', ', '{}', (
             (format_html('<a href="{}">{}</a>', obj.get_absolute_url(), text) if self.can_view(obj) else text,)
             for obj in end
-            for text in [self.end_text(obj, with_description)]
+            for text in [endpoint_label(obj)]
         ))
 
 
@@ -194,8 +185,8 @@ class LinkPeerColumn(TemplateColumn):
             a_end, b_end = path.ends
             html = format_html(
                 '{} &harr; {} {}',
-                endpoints.end_html(a_end, with_description=True),
-                endpoints.end_html(b_end, with_description=True),
+                endpoints.end_html(a_end),
+                endpoints.end_html(b_end),
                 cut_short_label(path),
             )
         else:
@@ -223,8 +214,8 @@ def endpoints_value(table, record):
         return ''
     a_end, b_end = path.ends
     text = '{} <-> {} {}'.format(
-        ', '.join(endpoints.end_text(obj, True) for obj in a_end),
-        ', '.join(endpoints.end_text(obj, True) for obj in b_end),
+        ', '.join(endpoint_label(obj) for obj in a_end),
+        ', '.join(endpoint_label(obj) for obj in b_end),
         _('(incomplete)'),
     )
     return csv_safe(f'{text} {cut_short_label(path)}'.strip())
