@@ -17,8 +17,9 @@ from django.contrib.contenttypes.models import ContentType
 
 from circuits.models import CircuitTermination
 from dcim.choices import LinkStatusChoices
-from dcim.models import CablePath, CableTermination, FrontPort, PortMapping, RearPort
+from dcim.models import Cable, CablePath, CableTermination, FrontPort, Interface, PortMapping, RearPort
 from dcim.utils import decompile_path_node, object_to_path_node
+from wireless.models import WirelessLink
 
 # How many cables to follow in each direction from a port
 MAX_CABLES = 64
@@ -382,6 +383,13 @@ def has_native_path(port):
     return CablePath.objects.filter(_nodes__contains=port).exists()
 
 
+def _node_keys(nodes):
+    """The object keys for one step of a NetBox path."""
+    for type_id, pk in map(decompile_path_node, nodes):
+        if model := ContentType.objects.get_for_id(type_id).model_class():
+            yield model, pk
+
+
 def native_paths(ports, cabling):
     """
     Return {port: [(origins, destinations, is_split)]} for NetBox's own paths
@@ -389,18 +397,56 @@ def native_paths(ports, cabling):
     """
     ports_by_node = {object_to_path_node(port): port for port in ports}
     paths = list(CablePath.objects.filter(_nodes__overlap=list(ports_by_node)))
-
-    def keys(nodes):
-        for type_id, pk in map(decompile_path_node, nodes):
-            if model := ContentType.objects.get_for_id(type_id).model_class():
-                yield model, pk
-
-    cabling.load(key for path in paths for nodes in (path.path[0], path.path[-1]) for key in keys(nodes))
+    cabling.load(key for path in paths for nodes in (path.path[0], path.path[-1]) for key in _node_keys(nodes))
 
     results = defaultdict(list)
     for path in paths:
-        origins = cabling.get(keys(path.path[0]))
-        destinations = cabling.get(keys(path.path[-1])) if path.is_complete else []
+        origins = cabling.get(_node_keys(path.path[0]))
+        destinations = cabling.get(_node_keys(path.path[-1])) if path.is_complete else []
         for node in ports_by_node.keys() & set(path._nodes):
             results[ports_by_node[node]].append((origins, destinations, path.is_split))
     return results
+
+
+def interface_routes(interface_ids, cabling):
+    """
+    Return {interface ID: (hops, is_split)} for the interfaces that have a
+    NetBox path. The hops are what the path passes after the interface: one
+    list of ports for each panel or circuit, and the far end if it has one.
+    """
+    path_ids = dict(
+        Interface.objects.filter(pk__in=interface_ids, _path__isnull=False).values_list('pk', '_path_id')
+    )
+    paths = CablePath.objects.in_bulk(set(path_ids.values()))
+
+    # The steps after the interface itself; a cable or wireless link is None
+    steps = {
+        path.pk: [
+            None if any(model in (Cable, WirelessLink) for model, _ in keys) else keys
+            for keys in (list(_node_keys(nodes)) for nodes in path.path[1:])
+        ]
+        for path in paths.values()
+    }
+    cabling.load(key for path_steps in steps.values() for keys in path_steps if keys for key in keys)
+
+    return {
+        interface_id: (_hops(steps[path_id], cabling), paths[path_id].is_split)
+        for interface_id, path_id in path_ids.items() if path_id in paths
+    }
+
+
+def _hops(steps, cabling):
+    """
+    One list of ports for each stretch between two cables. A panel is shown by
+    its front ports, whichever side the path enters. Anything else is shown by
+    where the path enters it.
+    """
+    hops = []
+    for is_link, stretch in itertools.groupby(steps, key=lambda keys: keys is None):
+        if is_link:
+            continue
+        ports = [cabling.get(keys) for keys in stretch]
+        front_ports = [port for step in ports for port in step if isinstance(port, FrontPort)]
+        if hop := front_ports or next(filter(None, ports), []):
+            hops.append(hop)
+    return hops

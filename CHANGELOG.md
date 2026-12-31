@@ -7,6 +7,8 @@ New:
 - The trace button on a device's **Front Ports** tab works on a port without
   a cable, when there is a path behind it. The port's own page has the
   button also when NetBox has a path.
+- The **Connection** column of an interface shows every panel on the way and
+  the far end. It was empty when the path ended at a panel.
 
 Changed:
 

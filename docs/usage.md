@@ -25,6 +25,21 @@ that the user may not view are named, but without a link.
 A link between two interfaces is stored by NetBox once in each direction;
 the column shows it once.
 
+## The Connection column
+
+On a device's **Interfaces** tab and in **Devices → Interfaces**, NetBox's
+**Connection** column is empty until the path reaches another device. For an
+interface connected to a patch panel, the plugin shows the whole route
+instead, in order: each panel with its front port, then the far end.
+
+| Interface | Column |
+|---|---|
+| Connected to a patch panel or through a circuit | Every step of the route. If the path ends at a panel, that panel is last. `(path splits)` is last where NetBox can't tell which cable to follow. |
+| Connected straight to another device, or not connected | As in NetBox. |
+
+The route needs permission to view cables. Without it the column shows what
+NetBox shows.
+
 ## Tracing
 
 | Port | What the trace button does |

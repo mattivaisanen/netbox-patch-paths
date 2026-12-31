@@ -18,6 +18,9 @@ in NetBox.
 - **Link peers and path endpoints in one column:** front port tables show
   the link peer of each port. A port without one shows where the
   path behind it ends.
+- **Whole route for interfaces:** the **Connection** column of an interface
+  names every panel on the way and the far end, also when the path ends at
+  a panel.
 - **Trace from ports without a cable:** the trace button also works on a
   front port that has nothing connected, when its rear port leads
   somewhere.

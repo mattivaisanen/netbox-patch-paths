@@ -54,15 +54,15 @@ def connect(a, b):
     return cable
 
 
-def column_value(user, port):
-    """The port's link peer cell in an export of the front port list."""
+def column_value(user, port, column='link_peer', title='Link Peers / Path Endpoints'):
+    """The port's cell for one column in an export of its list."""
     client = Client()
     client.force_login(user)
     # The current table view is exported, so ask for the column in the URL.
-    url = reverse('dcim:frontport_list')
-    response = client.get(f'{url}?id={port.pk}&include_columns=link_peer&export=table')
+    url = reverse(f'dcim:{port._meta.model_name}_list')
+    response = client.get(f'{url}?id={port.pk}&include_columns={column}&export=table')
     rows = list(csv.DictReader(io.StringIO(response.getvalue().decode())))
-    return rows[0]['Link Peers / Path Endpoints']
+    return rows[0][title]
 
 
 class PartialTraceTest(TestCase):
@@ -126,6 +126,33 @@ class PartialTraceTest(TestCase):
         self.assertContains(self.client.get(self.fp_a.get_absolute_url()), f'href="{native_url}"')
         tab = self.client.get(reverse('dcim:device_frontports', kwargs={'pk': self.fp_a.device_id}))
         self.assertContains(tab, f'href="{native_url}"')
+
+    def test_interface_connection_shows_the_panels(self):
+        server, switch = (
+            Device.objects.create(name=name, site=self.site, device_type=self.device_type, role=self.role)
+            for name in ('server-1', 'switch-1')
+        )
+        eth0 = Interface.objects.create(device=server, name='eth0', type='10gbase-x-sfpp')
+        uplink = Interface.objects.create(device=switch, name='uplink', type='10gbase-x-sfpp')
+        connect(eth0, self.fp_a)
+
+        # The path ends at panel C: NetBox's own column would be empty.
+        route = 'panel-a > FP1 -> panel-b > FP1 -> panel-c > FP1'
+        self.assertEqual(column_value(self.user, eth0, 'connection', 'Connection'), route)
+        tab = self.client.get(reverse('dcim:device_interfaces', kwargs={'pk': server.pk}))
+        for port in (self.fp_a, self.fp_b, self.fp_c):
+            self.assertContains(tab, port.get_absolute_url())
+
+        # The far end comes last once there is one.
+        connect(RearPort.objects.get(device=self.fp_c.device), uplink)
+        self.assertEqual(column_value(self.user, eth0, 'connection', 'Connection'), f'{route} -> switch-1 > uplink')
+
+        # Without permission to view cables: only what NetBox shows.
+        user = User.objects.create_user('limited', password='unused')
+        permission = ObjectPermission.objects.create(name='Interfaces', actions=['view'])
+        permission.object_types.add(ObjectType.objects.get_for_model(Interface))
+        permission.users.add(user)
+        self.assertEqual(column_value(user, eth0, 'connection', 'Connection'), 'switch-1 > uplink')
 
     def test_header_button_on_port_without_cable(self):
         response = self.client.get(self.fp_a.get_absolute_url())
