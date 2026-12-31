@@ -2,7 +2,7 @@
 Changes to the front port tables: the link peer column and the trace button.
 
 The link peer column shows the link peers, as in NetBox. A port without any
-shows the ends of the path behind it instead:
+shows the ends of the path behind it instead, without the port itself:
 
 - Port with a native CablePath: the two endpoints NetBox knows about.
 - Port in a patch panel chain without endpoints: the two ends of the chain.
@@ -136,9 +136,28 @@ class PathEndpoints:
         ))
 
 
-def missing_end(is_split):
-    """Text for the open end of a NetBox path."""
-    return path_splits() if is_split else not_connected()
+def native_ends(links, label):
+    """
+    The labels to show for each NetBox path. An open end is the row's own
+    port, so it is left out, but a path that splits is marked.
+    """
+    for a_end, b_end, is_split in links:
+        ends = [label(a_end) or not_connected()]
+        if b_end or is_split:
+            ends.append(label(b_end) or path_splits())
+        yield ends
+
+
+def partial_ends(path, port, label):
+    """The labels to show for a patch panel chain: its ends without the row's own port."""
+    others = [[obj for obj in end if obj != port] for end in path.ends]
+    # In a loop both ends can be the port itself: then show them after all
+    return [label(end) for end in others if end] or [label(end) for end in path.ends]
+
+
+def join_ends(ends):
+    """The two ends of a path with an arrow between them, or the only one."""
+    return format_html_join(mark_safe(' &harr; '), '{}', ((end,) for end in ends))
 
 
 def get_endpoints(table, record, exporting=False):
@@ -182,21 +201,12 @@ class LinkPeerColumn(TemplateColumn):
         endpoints = get_endpoints(table, record)
         if links := endpoints.native.get(record.pk):
             html = format_html_join(
-                mark_safe('<br>'),
-                '{} &harr; {}',
-                (
-                    (endpoints.end_html(a) or not_connected(), endpoints.end_html(b) or missing_end(is_split))
-                    for a, b, is_split in links
-                ),
+                mark_safe('<br>'), '{}', ((join_ends(ends),) for ends in native_ends(links, endpoints.end_html))
             )
         elif path := endpoints.partial.get(record.pk):
             # No native path: fall back to the ends of the patch panel chain
-            a_end, b_end = path.ends
             html = format_html(
-                '{} &harr; {} {}',
-                endpoints.end_html(a_end),
-                endpoints.end_html(b_end),
-                cut_short_label(path),
+                '{} {}', join_ends(partial_ends(path, record, endpoints.end_html)), cut_short_label(path)
             )
         else:
             return '—'
@@ -207,27 +217,21 @@ class LinkPeerColumn(TemplateColumn):
         return html
 
 
+def end_text(end):
+    """Plain-text version of PathEndpoints.end_html()."""
+    return ', '.join(link_peer_label(obj) for obj in end)
+
+
 def endpoints_value(table, record):
     """Plain-text path endpoints of a port, for exports."""
     endpoints = get_endpoints(table, record, exporting=True)
     if links := endpoints.native.get(record.pk):
-        return csv_safe('; '.join(
-            '{} <-> {}'.format(
-                ', '.join(link_peer_label(obj) for obj in a) or not_connected(),
-                ', '.join(link_peer_label(obj) for obj in b) or missing_end(is_split),
-            )
-            for a, b, is_split in links
-        ))
+        return csv_safe('; '.join(' <-> '.join(ends) for ends in native_ends(links, end_text)))
     path = endpoints.partial.get(record.pk)
     if path is None:
         return ''
-    a_end, b_end = path.ends
-    text = '{} <-> {} {}'.format(
-        ', '.join(link_peer_label(obj) for obj in a_end),
-        ', '.join(link_peer_label(obj) for obj in b_end),
-        _('(incomplete)'),
-    )
-    return csv_safe(f'{text} {cut_short_label(path)}'.strip())
+    ends = ' <-> '.join(partial_ends(path, record, end_text))
+    return csv_safe(f'{ends} {_("(incomplete)")} {cut_short_label(path)}'.strip())
 
 
 class TraceActionsColumn(ActionsColumn):

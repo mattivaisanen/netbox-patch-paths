@@ -12,9 +12,11 @@ What the column shows:
 | Port | Column |
 |---|---|
 | Has a link peer | The link peer, as in NetBox. |
-| No link peer, on a NetBox path (an interface or other endpoint at one end or both) | Both endpoints, each as device and port like a link peer. An open end shows `(not connected)`. Where NetBox can't tell which cable to follow, it shows `(path splits)`. |
-| No link peer, on a panel-only chain, also through circuits | The two outermost ports of the chain. |
+| No link peer, on a NetBox path (an interface or other endpoint at one end or both) | The endpoint at the other end, as device and port like a link peer. Where NetBox can't tell which cable to follow, it shows `(path splits)`. |
+| No link peer, on a panel-only chain, also through circuits | The outermost port at the other end of the chain. |
 | Not cabled, and no cable behind it | `—` |
+
+The port itself is left out when it is one of the ends.
 
 The path endpoints need permission to view cables, the same as NetBox's
 trace page. Without it a port with no link peer shows `—`. Devices and ports

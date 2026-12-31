@@ -121,7 +121,7 @@ class PartialTraceTest(TestCase):
         self.assertEqual(response.status_code, 200)
 
         # The path ends at panel A's front port, which has no cable: its trace buttons open NetBox's trace.
-        self.assertIn('server-1 > eth0', column_value(self.user, self.fp_a))
+        self.assertEqual(column_value(self.user, self.fp_a), 'server-1 > eth0')
         native_url = reverse('dcim:frontport_trace', kwargs={'pk': self.fp_a.pk})
         self.assertContains(self.client.get(self.fp_a.get_absolute_url()), f'href="{native_url}"')
         tab = self.client.get(reverse('dcim:device_frontports', kwargs={'pk': self.fp_a.device_id}))
@@ -160,10 +160,9 @@ class PartialTraceTest(TestCase):
     def test_column_shows_link_peer_or_chain_ends(self):
         self.assertEqual(column_value(self.user, self.fp_b), 'panel-c > FP1')
 
-        value = column_value(self.user, self.fp_a)
-        self.assertIn('panel-a > FP1', value)
         # Behind panel C's front port the rear port has no cable, so the chain ends there.
-        self.assertIn('panel-c > RP', value)
+        # The other end is the port itself, which is left out.
+        self.assertEqual(column_value(self.user, self.fp_a), 'panel-c > RP (incomplete)')
 
     def test_circuit_is_crossed(self):
         # panel-c's trunk ends at a circuit; the chain goes on at its other side.
@@ -228,11 +227,9 @@ class PartialTraceTest(TestCase):
         self.client.force_login(user)
         self.assertNotContains(self.client.get(page), partial_url)
 
-        # With it: only the port the user may view gets a link.
+        # With it: the far end is named, but has no link.
         allow(Cable)
-        value = column_value(user, self.fp_a)
-        self.assertIn('panel-a > FP1', value)
-        self.assertIn('panel-c > RP', value)
+        self.assertIn('panel-c > RP', column_value(user, self.fp_a))
         response = self.client.get(page)
         self.assertContains(response, partial_url)
         self.assertNotContains(response, rear.get_absolute_url())

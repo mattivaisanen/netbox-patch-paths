@@ -17,6 +17,8 @@ Changed:
   `link_peer`; `path_endpoints` no longer exists.
 - Path endpoints look like link peers, with a link to the device and to the
   port, and no longer include the descriptions of the ports.
+- A port that is itself one of the ends is left out of its own row, so the
+  row shows only the other end.
 
 Fixed:
 
