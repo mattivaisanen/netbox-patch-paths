@@ -121,7 +121,7 @@ class PartialTraceTest(TestCase):
         self.assertEqual(response.status_code, 200)
 
         # The path ends at panel A's front port, which has no cable: its trace buttons open NetBox's trace.
-        self.assertIn('server-1:eth0', column_value(self.user, self.fp_a))
+        self.assertIn('server-1 > eth0', column_value(self.user, self.fp_a))
         native_url = reverse('dcim:frontport_trace', kwargs={'pk': self.fp_a.pk})
         self.assertContains(self.client.get(self.fp_a.get_absolute_url()), f'href="{native_url}"')
         tab = self.client.get(reverse('dcim:device_frontports', kwargs={'pk': self.fp_a.device_id}))
@@ -133,19 +133,21 @@ class PartialTraceTest(TestCase):
         self.assertContains(response, f'href="{partial_url}"')
 
     def test_device_tab_trace_button(self):
+        rear_c = RearPort.objects.get(device=self.fp_c.device)
+
         # Panel A's front port has no cable: the partial trace takes the place of the disabled button.
         tab = self.client.get(reverse('dcim:device_frontports', kwargs={'pk': self.fp_a.device_id}))
         partial_url = reverse('plugins:netbox_patch_paths:frontport_trace', kwargs={'pk': self.fp_a.pk})
         self.assertContains(tab, f'href="{partial_url}"', count=1)
         self.assertNotContains(tab, 'disabled"><i class="mdi mdi-transit-connection-variant"')
-        self.assertContains(tab, 'panel-c:RP')
+        self.assertContains(tab, rear_c.get_absolute_url())
 
         # Panel B's front port has a cable: its link peer and NetBox's own button.
         tab = self.client.get(reverse('dcim:device_frontports', kwargs={'pk': self.fp_b.device_id}))
         native_url = reverse('dcim:frontport_trace', kwargs={'pk': self.fp_b.pk})
         self.assertContains(tab, f'href="{native_url}"', count=1)
         self.assertContains(tab, self.fp_c.get_absolute_url())
-        self.assertNotContains(tab, 'panel-c:RP')
+        self.assertNotContains(tab, rear_c.get_absolute_url())
 
     def test_front_port_is_drawn_above_its_panel(self):
         drawing = PartialTraceSVG(partial_paths([self.fp_a])[self.fp_a])
@@ -159,9 +161,9 @@ class PartialTraceTest(TestCase):
         self.assertEqual(column_value(self.user, self.fp_b), 'panel-c > FP1')
 
         value = column_value(self.user, self.fp_a)
-        self.assertIn('panel-a:FP1', value)
+        self.assertIn('panel-a > FP1', value)
         # Behind panel C's front port the rear port has no cable, so the chain ends there.
-        self.assertIn('panel-c:RP', value)
+        self.assertIn('panel-c > RP', value)
 
     def test_circuit_is_crossed(self):
         # panel-c's trunk ends at a circuit; the chain goes on at its other side.
@@ -174,8 +176,8 @@ class PartialTraceTest(TestCase):
         connect(RearPort.objects.get(device=self.fp_c.device), sides[0])
         connect(sides[1], rp_d)
 
-        self.assertIn('panel-d:FP1', column_value(self.user, self.fp_a))
-        self.assertIn('panel-a:FP1', column_value(self.user, fp_d))
+        self.assertIn('panel-d > FP1', column_value(self.user, self.fp_a))
+        self.assertIn('panel-a > FP1', column_value(self.user, fp_d))
         svg = self.client.get(reverse('plugins:netbox_patch_paths:frontport_trace_svg', kwargs={'pk': self.fp_a.pk}))
         self.assertIn(b'panel-d', svg.content)
 
@@ -229,8 +231,8 @@ class PartialTraceTest(TestCase):
         # With it: only the port the user may view gets a link.
         allow(Cable)
         value = column_value(user, self.fp_a)
-        self.assertIn('panel-a:FP1', value)
-        self.assertIn('panel-c:RP', value)
+        self.assertIn('panel-a > FP1', value)
+        self.assertIn('panel-c > RP', value)
         response = self.client.get(page)
         self.assertContains(response, partial_url)
         self.assertNotContains(response, rear.get_absolute_url())

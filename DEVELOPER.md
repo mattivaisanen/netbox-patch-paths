@@ -70,8 +70,8 @@ method on `FrontPortTable`.
 rendered, and is kept on the table. An export has every row, not only the
 page, so it goes in batches.
 
-The column needs `dcim.view_cable`, like the trace page. Names of ports the
-user may not view are shown, as in NetBox's **Link Peers** column, but
+The column needs `dcim.view_cable`, like the trace page. Names of devices
+and ports the user may not view are shown, as in NetBox's **Link Peers** column, but
 without a link.
 
 ## Drawing

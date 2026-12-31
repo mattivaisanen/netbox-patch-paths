@@ -32,6 +32,7 @@ from .utils import (
     csv_safe,
     cut_short_label,
     endpoint_label,
+    link_peer_label,
     native_trace_url,
     not_connected,
     partial_trace_url,
@@ -91,16 +92,15 @@ class PathEndpoints:
         return [merged[key] for key in sorted(merged)]
 
     def _find_viewable(self, user):
-        """Find out which path ends the user may open."""
+        """Find out which path ends, and which of their devices, the user may open."""
+        ends = [end for links in self.native.values() for a_end, b_end, _split in links for end in (a_end, b_end)]
+        ends += [end for path in self.partial.values() for end in path.ends]
+
         ids = defaultdict(set)
-        for links in self.native.values():
-            for a_end, b_end, _split in links:
-                for obj in [*a_end, *b_end]:
-                    ids[obj._meta.model].add(obj.pk)
-        for path in self.partial.values():
-            for end in path.ends:
-                for obj in end:
-                    ids[obj._meta.model].add(obj.pk)
+        for obj in (obj for end in ends for obj in end):
+            for item in (obj, getattr(obj, 'parent_object', None)):
+                if item is not None:
+                    ids[item._meta.model].add(item.pk)
 
         for model, pks in ids.items():
             if hasattr(model.objects, 'restrict'):
@@ -118,12 +118,21 @@ class PathEndpoints:
             return partial_trace_url(port)
         return None
 
+    def _link(self, obj):
+        """The object's name, linked when the user may open it."""
+        if self.can_view(obj):
+            return format_html('<a href="{}">{}</a>', obj.get_absolute_url(), obj)
+        return str(obj)
+
     def end_html(self, end):
-        """Comma separated labels, linked when the user may open the port."""
-        return format_html_join(', ', '{}', (
-            (format_html('<a href="{}">{}</a>', obj.get_absolute_url(), text) if self.can_view(obj) else text,)
+        """Comma separated ports, each as "device > port" like NetBox shows a link peer."""
+        return format_html_join(', ', '{}{}', (
+            (
+                format_html('{} <i class="mdi mdi-chevron-right"></i> ', self._link(parent)) if parent else '',
+                self._link(obj),
+            )
             for obj in end
-            for text in [endpoint_label(obj)]
+            for parent in [getattr(obj, 'parent_object', None)]
         ))
 
 
@@ -204,8 +213,8 @@ def endpoints_value(table, record):
     if links := endpoints.native.get(record.pk):
         return csv_safe('; '.join(
             '{} <-> {}'.format(
-                ', '.join(endpoint_label(obj) for obj in a) or not_connected(),
-                ', '.join(endpoint_label(obj) for obj in b) or missing_end(is_split),
+                ', '.join(link_peer_label(obj) for obj in a) or not_connected(),
+                ', '.join(link_peer_label(obj) for obj in b) or missing_end(is_split),
             )
             for a, b, is_split in links
         ))
@@ -214,8 +223,8 @@ def endpoints_value(table, record):
         return ''
     a_end, b_end = path.ends
     text = '{} <-> {} {}'.format(
-        ', '.join(endpoint_label(obj) for obj in a_end),
-        ', '.join(endpoint_label(obj) for obj in b_end),
+        ', '.join(link_peer_label(obj) for obj in a_end),
+        ', '.join(link_peer_label(obj) for obj in b_end),
         _('(incomplete)'),
     )
     return csv_safe(f'{text} {cut_short_label(path)}'.strip())
