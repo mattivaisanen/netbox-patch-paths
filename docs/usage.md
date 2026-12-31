@@ -28,17 +28,17 @@ the column shows it once.
 ## The Connection column
 
 On a device's **Interfaces** tab and in **Devices → Interfaces**, NetBox's
-**Connection** column is empty until the path reaches another device. For an
-interface connected to a patch panel, the plugin shows the whole route
-instead, in order: each panel with its front port, then the far end.
+**Connection** column is empty until the path reaches another device. The
+plugin fills it with the furthest point instead:
 
 | Interface | Column |
 |---|---|
-| Connected to a patch panel or through a circuit | Every step of the route. If the path ends at a panel, that panel is last. `(path splits)` is last where NetBox can't tell which cable to follow. |
-| Connected straight to another device, or not connected | As in NetBox. |
+| The path reaches another device | That device and port, as in NetBox. |
+| The path ends at a patch panel or circuit | The last port the path reaches. `(path splits)` follows where NetBox can't tell which cable to follow. |
+| Not connected | `—` |
 
-The route needs permission to view cables. Without it the column shows what
-NetBox shows.
+The furthest point needs permission to view cables. Without it the column
+shows what NetBox shows.
 
 ## Tracing
 

@@ -13,7 +13,7 @@ On a device's Front Ports tab, the trace button that NetBox disables on a port
 without a cable works when there is a path behind the port.
 
 Interfaces: NetBox's connection column stays empty until a path reaches another
-endpoint, and never names the panels on the way. It shows the whole route here.
+endpoint. It shows the furthest port instead, such as one on a patch panel.
 
 Nothing is stored; values are worked out for a whole page of rows at a time
 when the table is rendered.
@@ -26,13 +26,13 @@ from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy as _
 
-from dcim.models import FrontPort, RearPort
+from dcim.models import FrontPort
 from dcim.tables import DeviceFrontPortTable, DeviceInterfaceTable, FrontPortTable, InterfaceTable
 from dcim.tables.template_code import FRONTPORT_BUTTONS, INTERFACE_LINKTERMINATION, LINKTERMINATION
 from netbox.tables.columns import ActionsColumn, TemplateColumn
 from utilities.tables import register_table_column
 
-from .paths import Cabling, interface_routes, native_paths, partial_paths
+from .paths import Cabling, furthest_points, native_paths, partial_paths
 from .utils import (
     csv_safe,
     cut_short_label,
@@ -148,26 +148,16 @@ class PathEndpoints(PathLookup):
         return None
 
 
-class InterfaceRoutes(PathLookup):
-    """The routes of a set of interfaces, where NetBox's connection column doesn't show the whole route."""
+class FurthestPoints(PathLookup):
+    """How far the paths of a set of interfaces reach, for those that reach no other endpoint."""
 
     def __init__(self, port_ids, user):
-        self.routes = {}
+        self.points = {}
         super().__init__(port_ids, user)
 
     def load(self):
-        for pk, (hops, is_split) in interface_routes(self.port_ids, Cabling()).items():
-            # A cable straight to another endpoint is already shown well by NetBox
-            if len(hops) > 1 or any(isinstance(port, (FrontPort, RearPort)) for hop in hops for port in hop):
-                self.routes[pk] = (hops, is_split)
-        return [hop for hops, _split in self.routes.values() for hop in hops]
-
-    def labels(self, port, label):
-        """The labels to show for each step of the route, or None."""
-        if port.pk not in self.routes:
-            return None
-        hops, is_split = self.routes[port.pk]
-        return [*map(label, hops), *([path_splits()] if is_split else [])]
+        self.points = furthest_points(self.port_ids, Cabling())
+        return [ports for ports, _split in self.points.values()]
 
 
 def native_ends(links, label):
@@ -285,7 +275,7 @@ class TraceActionsColumn(ActionsColumn):
 
 
 class ConnectionColumn(TemplateColumn):
-    """NetBox's connection column, with every panel on the way to the far end."""
+    """NetBox's connection column, with the furthest port of a path that reaches no other endpoint."""
 
     def __init__(self, **kwargs):
         super().__init__(
@@ -297,9 +287,10 @@ class ConnectionColumn(TemplateColumn):
         )
 
     def render(self, record, table, value, bound_column, **kwargs):
-        routes = get_lookup(InterfaceRoutes, table, record)
-        if labels := routes.labels(record, routes.end_html):
-            return format_html_join(mark_safe(' &rarr; '), '{}', ((label,) for label in labels))
+        lookup = get_lookup(FurthestPoints, table, record)
+        if not value and record.pk in lookup.points:
+            ports, is_split = lookup.points[record.pk]
+            return format_html('{} {}', lookup.end_html(ports), path_splits() if is_split else '')
         return super().render(record=record, table=table, value=value, bound_column=bound_column, **kwargs)
 
 
@@ -321,8 +312,11 @@ def value_link_peer(self, value, record):
 
 
 def value_connection(self, record, value):
-    labels = get_lookup(InterfaceRoutes, self, record, exporting=True).labels(record, end_text)
-    return csv_safe(' -> '.join(labels)) if labels else _native_value_connection(self, record, value)
+    lookup = get_lookup(FurthestPoints, self, record, exporting=True)
+    if value or record.pk not in lookup.points:
+        return _native_value_connection(self, record, value)
+    ports, is_split = lookup.points[record.pk]
+    return csv_safe(f'{end_text(ports)} {path_splits() if is_split else ""}'.strip())
 
 
 FrontPortTable.value_link_peer = value_link_peer

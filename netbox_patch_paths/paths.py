@@ -408,45 +408,27 @@ def native_paths(ports, cabling):
     return results
 
 
-def interface_routes(interface_ids, cabling):
+def furthest_points(interface_ids, cabling):
     """
-    Return {interface ID: (hops, is_split)} for the interfaces that have a
-    NetBox path. The hops are what the path passes after the interface: one
-    list of ports for each panel or circuit, and the far end if it has one.
+    Return {interface ID: (ports, is_split)} for the interfaces whose NetBox
+    path is incomplete: the last ports it reaches, such as on a patch panel.
     """
     path_ids = dict(
-        Interface.objects.filter(pk__in=interface_ids, _path__isnull=False).values_list('pk', '_path_id')
+        Interface.objects.filter(pk__in=interface_ids, _path__is_complete=False).values_list('pk', '_path_id')
     )
     paths = CablePath.objects.in_bulk(set(path_ids.values()))
 
-    # The steps after the interface itself; a cable or wireless link is None
-    steps = {
-        path.pk: [
-            None if any(model in (Cable, WirelessLink) for model, _ in keys) else keys
-            for keys in (list(_node_keys(nodes)) for nodes in path.path[1:])
-        ]
-        for path in paths.values()
-    }
-    cabling.load(key for path_steps in steps.values() for keys in path_steps if keys for key in keys)
+    last_keys = {}
+    for path in paths.values():
+        # The first step is the interface itself. A path can end with a cable that leads nowhere.
+        for nodes in reversed(path.path[1:]):
+            keys = list(_node_keys(nodes))
+            if keys and not any(model in (Cable, WirelessLink) for model, _ in keys):
+                last_keys[path.pk] = keys
+                break
+    cabling.load(key for keys in last_keys.values() for key in keys)
 
     return {
-        interface_id: (_hops(steps[path_id], cabling), paths[path_id].is_split)
-        for interface_id, path_id in path_ids.items() if path_id in paths
+        interface_id: (cabling.get(last_keys[path_id]), paths[path_id].is_split)
+        for interface_id, path_id in path_ids.items() if path_id in last_keys
     }
-
-
-def _hops(steps, cabling):
-    """
-    One list of ports for each stretch between two cables. A panel is shown by
-    its front ports, whichever side the path enters. Anything else is shown by
-    where the path enters it.
-    """
-    hops = []
-    for is_link, stretch in itertools.groupby(steps, key=lambda keys: keys is None):
-        if is_link:
-            continue
-        ports = [cabling.get(keys) for keys in stretch]
-        front_ports = [port for step in ports for port in step if isinstance(port, FrontPort)]
-        if hop := front_ports or next(filter(None, ports), []):
-            hops.append(hop)
-    return hops

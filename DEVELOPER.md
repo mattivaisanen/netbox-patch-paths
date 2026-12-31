@@ -19,7 +19,7 @@ How the plugin is put together, and why.
 
 | Module | Responsibility |
 |---|---|
-| `paths.py` | The chain walker (`Cabling`, `Walk`, `partial_paths()`) and the lookups of NetBox's own paths (`native_paths()`, `interface_routes()`). |
+| `paths.py` | The chain walker (`Cabling`, `Walk`, `partial_paths()`) and the lookups of NetBox's own paths (`native_paths()`, `furthest_points()`). |
 | `middleware.py` | Redirects NetBox's front/rear port trace URL to the partial trace when NetBox has no path and a chain exists. |
 | `views.py` | The partial trace page and its SVG, using NetBox's `dcim/cable_trace.html` and `CableTraceSVG`. |
 | `tables.py` | The link peer column on `FrontPortTable` and `DeviceFrontPortTable`, the trace button in the rows of `DeviceFrontPortTable`, and the connection column on `InterfaceTable` and `DeviceInterfaceTable`. |
@@ -67,10 +67,10 @@ and a registered column cannot change that. `tables.py` therefore wraps that
 method on `FrontPortTable`, and `value_connection()` on `InterfaceTable`.
 
 `ConnectionColumn` replaces `connection` in the same way. A cabled interface always
-has a NetBox path, also when it is incomplete, so `interface_routes()` reads
-the route from it and does no walking.
+has a NetBox path, also when it is incomplete, so `furthest_points()` reads
+the last port from it and does no walking.
 
-`PathEndpoints` and `InterfaceRoutes` work out all rows of the page the first time a cell is
+`PathEndpoints` and `FurthestPoints` work out all rows of the page the first time a cell is
 rendered, and are kept on the table. An export has every row, not only the
 page, so it goes in batches.
 

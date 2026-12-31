@@ -127,7 +127,7 @@ class PartialTraceTest(TestCase):
         tab = self.client.get(reverse('dcim:device_frontports', kwargs={'pk': self.fp_a.device_id}))
         self.assertContains(tab, f'href="{native_url}"')
 
-    def test_interface_connection_shows_the_panels(self):
+    def test_interface_connection_shows_the_furthest_port(self):
         server, switch = (
             Device.objects.create(name=name, site=self.site, device_type=self.device_type, role=self.role)
             for name in ('server-1', 'switch-1')
@@ -137,22 +137,22 @@ class PartialTraceTest(TestCase):
         connect(eth0, self.fp_a)
 
         # The path ends at panel C: NetBox's own column would be empty.
-        route = 'panel-a > FP1 -> panel-b > FP1 -> panel-c > FP1'
-        self.assertEqual(column_value(self.user, eth0, 'connection', 'Connection'), route)
+        rear_c = RearPort.objects.get(device=self.fp_c.device)
+        self.assertEqual(column_value(self.user, eth0, 'connection', 'Connection'), 'panel-c > RP')
         tab = self.client.get(reverse('dcim:device_interfaces', kwargs={'pk': server.pk}))
-        for port in (self.fp_a, self.fp_b, self.fp_c):
-            self.assertContains(tab, port.get_absolute_url())
-
-        # The far end comes last once there is one.
-        connect(RearPort.objects.get(device=self.fp_c.device), uplink)
-        self.assertEqual(column_value(self.user, eth0, 'connection', 'Connection'), f'{route} -> switch-1 > uplink')
+        self.assertContains(tab, rear_c.get_absolute_url())
+        self.assertNotContains(tab, self.fp_a.get_absolute_url())
 
         # Without permission to view cables: only what NetBox shows.
         user = User.objects.create_user('limited', password='unused')
         permission = ObjectPermission.objects.create(name='Interfaces', actions=['view'])
         permission.object_types.add(ObjectType.objects.get_for_model(Interface))
         permission.users.add(user)
-        self.assertEqual(column_value(user, eth0, 'connection', 'Connection'), 'switch-1 > uplink')
+        self.assertEqual(column_value(user, eth0, 'connection', 'Connection'), '')
+
+        # An endpoint at the far end is shown by NetBox itself.
+        connect(rear_c, uplink)
+        self.assertEqual(column_value(self.user, eth0, 'connection', 'Connection'), 'switch-1 > uplink')
 
     def test_header_button_on_port_without_cable(self):
         response = self.client.get(self.fp_a.get_absolute_url())
