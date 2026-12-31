@@ -1,23 +1,31 @@
 """
-"Path endpoints" column for the front port tables.
+Changes to the front port tables: the link peer column and the trace button.
 
-- Port with a native CablePath: shows the two endpoints NetBox knows about.
-- Port in a patch panel chain without endpoints: shows the two ends of the
-  chain (with their descriptions) and a trace button for the partial trace.
+The link peer column shows the link peers, as in NetBox. A port without any
+shows the ends of the path behind it instead:
+
+- Port with a native CablePath: the two endpoints NetBox knows about.
+- Port in a patch panel chain without endpoints: the two ends of the chain,
+  with their descriptions.
+
+On a device's Front Ports tab, the trace button that NetBox disables on a port
+without a cable works when there is a path behind the port.
 
 Nothing is stored; values are worked out for a whole page of rows at a time
 when the table is rendered.
 """
 
+import re
 from collections import defaultdict
 
-import django_tables2 as tables
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy as _
 
 from dcim.models import FrontPort
 from dcim.tables import DeviceFrontPortTable, FrontPortTable
+from dcim.tables.template_code import FRONTPORT_BUTTONS, LINKTERMINATION
+from netbox.tables.columns import ActionsColumn, TemplateColumn
 from utilities.tables import register_table_column
 
 from .paths import Cabling, native_paths, partial_paths
@@ -25,6 +33,7 @@ from .utils import (
     csv_safe,
     cut_short_label,
     endpoint_label,
+    native_trace_url,
     not_connected,
     partial_trace_url,
     path_splits,
@@ -33,6 +42,11 @@ from .utils import (
 
 # Rows worked out together in an export
 EXPORT_BATCH = 500
+
+# NetBox's trace button on a port without a cable: a disabled link with the trace icon
+DISABLED_TRACE_BUTTON = re.compile(
+    r'<a\b[^>]*\bdisabled\b[^>]*>\s*<i\b[^>]*\bmdi-transit-connection-variant\b[^>]*>\s*</i>\s*</a>'
+)
 
 
 class PathEndpoints:
@@ -97,6 +111,14 @@ class PathEndpoints:
     def can_view(self, obj):
         return (obj._meta.model, obj.pk) in self.viewable
 
+    def trace_url(self, port):
+        """URL of the trace page that has a path for this port, or None."""
+        if port.pk in self.native:
+            return native_trace_url(port)
+        if port.pk in self.partial:
+            return partial_trace_url(port)
+        return None
+
     def end_text(self, obj, with_description=False):
         """Plain-text label for one path end, with its description if the user may see the port."""
         label = endpoint_label(obj)
@@ -119,43 +141,47 @@ def missing_end(is_split):
     return path_splits() if is_split else not_connected()
 
 
-class PathEndpointsColumn(tables.Column):
-    """Read-only column with the end-to-end endpoints of a front port."""
+def get_endpoints(table, record, exporting=False):
+    """
+    The PathEndpoints that cover this row. Worked out for all rows on the
+    page at once, or batch by batch in an export, and kept on the table.
+    """
+    endpoints = getattr(table, '_path_endpoints', None)
+    if endpoints is None or record.pk not in endpoints.port_ids:
+        if exporting:
+            # An export has every row, not only the current page
+            if not hasattr(table, '_path_endpoints_export_ids'):
+                table._path_endpoints_export_ids = list(table.data.data.values_list('pk', flat=True))
+            ids = table._path_endpoints_export_ids
+            start = ids.index(record.pk) if record.pk in ids else 0
+            batch = ids[start:start + EXPORT_BATCH]
+        else:
+            batch = [row.record.pk for row in table.paginated_rows]
+        request = getattr(table, 'request', None)
+        endpoints = PathEndpoints({record.pk, *batch}, request.user if request else None)
+        table._path_endpoints = endpoints
+    return endpoints
+
+
+class LinkPeerColumn(TemplateColumn):
+    """NetBox's link peer column, with the path endpoints on ports that have no link peer."""
 
     def __init__(self, **kwargs):
         super().__init__(
-            verbose_name=_('Path endpoints'),
-            empty_values=(),  # always call render(); there is no model field behind it
-            orderable=False,  # computed values cannot be sorted in the database
+            accessor='link_peers',
+            template_code=LINKTERMINATION,
+            verbose_name=_('Link Peers / Path Endpoints'),
+            orderable=False,
             **kwargs,
         )
 
-    @staticmethod
-    def _endpoints(table, record, exporting):
-        """
-        The PathEndpoints that cover this row. Worked out for all rows on the
-        page at once, or batch by batch in an export, and kept on the table.
-        """
-        endpoints = getattr(table, '_path_endpoints', None)
-        if endpoints is None or record.pk not in endpoints.port_ids:
-            if exporting:
-                # An export has every row, not only the current page
-                if not hasattr(table, '_path_endpoints_export_ids'):
-                    table._path_endpoints_export_ids = list(table.data.data.values_list('pk', flat=True))
-                ids = table._path_endpoints_export_ids
-                start = ids.index(record.pk) if record.pk in ids else 0
-                batch = ids[start:start + EXPORT_BATCH]
-            else:
-                batch = [row.record.pk for row in table.paginated_rows]
-            request = getattr(table, 'request', None)
-            endpoints = PathEndpoints({record.pk, *batch}, request.user if request else None)
-            table._path_endpoints = endpoints
-        return endpoints
+    def render(self, record, table, value, bound_column, **kwargs):
+        if value:
+            return super().render(record=record, table=table, value=value, bound_column=bound_column, **kwargs)
 
-    def render(self, record, table):
-        endpoints = self._endpoints(table, record, exporting=False)
+        endpoints = get_endpoints(table, record)
         if links := endpoints.native.get(record.pk):
-            return format_html_join(
+            html = format_html_join(
                 mark_safe('<br>'),
                 '{} &harr; {}',
                 (
@@ -163,43 +189,75 @@ class PathEndpointsColumn(tables.Column):
                     for a, b, is_split in links
                 ),
             )
-
-        # No native path: fall back to the ends of the patch panel chain
-        path = endpoints.partial.get(record.pk)
-        if path is None:
+        elif path := endpoints.partial.get(record.pk):
+            # No native path: fall back to the ends of the patch panel chain
+            a_end, b_end = path.ends
+            html = format_html(
+                '{} &harr; {} {}',
+                endpoints.end_html(a_end, with_description=True),
+                endpoints.end_html(b_end, with_description=True),
+                cut_short_label(path),
+            )
+        else:
             return '—'
-        a_end, b_end = path.ends
-        return format_html(
-            '{} {} &harr; {} {}',
-            trace_button(partial_trace_url(record)),
-            endpoints.end_html(a_end, with_description=True),
-            endpoints.end_html(b_end, with_description=True),
-            cut_short_label(path),
-        )
 
-    def value(self, record, table):
-        """Plain-text version used for CSV/table exports."""
-        endpoints = self._endpoints(table, record, exporting=True)
-        if links := endpoints.native.get(record.pk):
-            return csv_safe('; '.join(
-                '{} <-> {}'.format(
-                    ', '.join(endpoint_label(obj) for obj in a) or not_connected(),
-                    ', '.join(endpoint_label(obj) for obj in b) or missing_end(is_split),
-                )
-                for a, b, is_split in links
-            ))
-        path = endpoints.partial.get(record.pk)
-        if path is None:
-            return ''
-        a_end, b_end = path.ends
-        text = '{} <-> {} {}'.format(
-            ', '.join(endpoints.end_text(obj, True) for obj in a_end),
-            ', '.join(endpoints.end_text(obj, True) for obj in b_end),
-            _('(incomplete)'),
-        )
-        return csv_safe(f'{text} {cut_short_label(path)}'.strip())
+        # The list of all front ports has no trace buttons of its own
+        if not isinstance(table, DeviceFrontPortTable):
+            html = format_html('{} {}', trace_button(endpoints.trace_url(record)), html)
+        return html
 
 
-# Register on both the global front port list and the per-device tab
-# (the device tab uses its own table subclass, which needs its own registration).
-register_table_column(PathEndpointsColumn(), 'path_endpoints', FrontPortTable, DeviceFrontPortTable)
+def endpoints_value(table, record):
+    """Plain-text path endpoints of a port, for exports."""
+    endpoints = get_endpoints(table, record, exporting=True)
+    if links := endpoints.native.get(record.pk):
+        return csv_safe('; '.join(
+            '{} <-> {}'.format(
+                ', '.join(endpoint_label(obj) for obj in a) or not_connected(),
+                ', '.join(endpoint_label(obj) for obj in b) or missing_end(is_split),
+            )
+            for a, b, is_split in links
+        ))
+    path = endpoints.partial.get(record.pk)
+    if path is None:
+        return ''
+    a_end, b_end = path.ends
+    text = '{} <-> {} {}'.format(
+        ', '.join(endpoints.end_text(obj, True) for obj in a_end),
+        ', '.join(endpoints.end_text(obj, True) for obj in b_end),
+        _('(incomplete)'),
+    )
+    return csv_safe(f'{text} {cut_short_label(path)}'.strip())
+
+
+class TraceActionsColumn(ActionsColumn):
+    """NetBox's row buttons, with a working trace button on ports that have a path but no cable."""
+
+    def render(self, record, table, **kwargs):
+        html = super().render(record, table, **kwargs)
+        # NetBox's own button works on a port with a cable
+        if record.cable_id or not (url := get_endpoints(table, record).trace_url(record)):
+            return html
+
+        button = trace_button(url)
+        # A function, so that nothing in the button is read as a regex group
+        html, replaced = DISABLED_TRACE_BUTTON.subn(lambda match: button, html, count=1)
+        # Users who may not add cables get no disabled button to replace
+        return mark_safe(html if replaced else button + html)
+
+
+# A registered column replaces NetBox's column of the same name. It keeps its
+# place, and stays visible for everyone who shows NetBox's column.
+register_table_column(LinkPeerColumn(), 'link_peer', FrontPortTable, DeviceFrontPortTable)
+register_table_column(TraceActionsColumn(extra_buttons=FRONTPORT_BUTTONS), 'actions', DeviceFrontPortTable)
+
+# Exports use the table's value_link_peer() instead of the column, so the
+# fallback has to be added there. DeviceFrontPortTable inherits it.
+_native_value_link_peer = FrontPortTable.value_link_peer
+
+
+def value_link_peer(self, value, record):
+    return _native_value_link_peer(self, value) if value else endpoints_value(self, record)
+
+
+FrontPortTable.value_link_peer = value_link_peer

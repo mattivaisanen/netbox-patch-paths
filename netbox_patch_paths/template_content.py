@@ -9,7 +9,7 @@ button at all, so the plugin adds one in the page header.
 from netbox.plugins import PluginTemplateExtension
 
 from .paths import has_native_path, has_partial_path
-from .utils import partial_trace_url, trace_button
+from .utils import native_trace_url, partial_trace_url, trace_button
 
 
 class PartialTraceButton(PluginTemplateExtension):
@@ -23,10 +23,15 @@ class PartialTraceButton(PluginTemplateExtension):
             return ''
 
         # Ports with a cable already have NetBox's own button (handled by the middleware)
-        if port.cable_id or has_native_path(port) or not has_partial_path(port):
+        if port.cable_id:
             return ''
 
-        return trace_button(partial_trace_url(port), small=False)
+        # A path that reaches the port from its other side: NetBox can show it, but has no button for it
+        if has_native_path(port):
+            return trace_button(native_trace_url(port), small=False)
+        if has_partial_path(port):
+            return trace_button(partial_trace_url(port), small=False)
+        return ''
 
 
 template_extensions = [PartialTraceButton]

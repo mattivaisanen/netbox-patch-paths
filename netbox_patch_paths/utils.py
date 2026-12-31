@@ -27,6 +27,11 @@ def partial_trace_url(port):
     return reverse(TRACE_URL_NAMES[port._meta.model_name], kwargs={'pk': port.pk})
 
 
+def native_trace_url(port):
+    """URL of NetBox's own trace page for a front or rear port."""
+    return reverse(f'dcim:{port._meta.model_name}_trace', kwargs={'pk': port.pk})
+
+
 def trace_button(url, small=True):
     """
     The same trace button NetBox uses: small and icon-only in port tables,

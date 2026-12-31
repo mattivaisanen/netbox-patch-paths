@@ -25,11 +25,39 @@ class TraceOrigin:
     three-tuples, the same shape PathEndpoint.trace() returns.
     """
 
-    def __init__(self, path):
-        self.path = path
+    def __init__(self, segments):
+        self.segments = segments
 
     def trace(self):
-        return self.path.segments
+        return self.segments
+
+
+class PartialTraceSVG(CableTraceSVG):
+    """
+    NetBox's drawing, for a chain that may start at a port without a cable.
+
+    NetBox draws the first panel above its port, because its own traces start
+    at a cable. Here the first port can be on the other side of the panel, so
+    it is drawn above the panel: front port, panel, rear port, cable.
+    """
+
+    def __init__(self, path, **kwargs):
+        segments = path.segments
+        self.open_ends = []
+        near_ends, cables, _far_ends = segments[0]
+        if not cables and len(segments) > 1:
+            self.open_ends = near_ends
+            segments = segments[1:]
+        super().__init__(TraceOrigin(segments), **kwargs)
+
+    def draw_parent_objects(self, obj_list):
+        # Only the first call draws the first panel
+        open_ends, self.open_ends = self.open_ends, []
+        if open_ends:
+            # Draws the ports first, then their panel below
+            nodes, _terminations = self.draw_far_objects(obj_list, open_ends)
+            return nodes
+        return super().draw_parent_objects(obj_list)
 
 
 class RelatedPath:
@@ -111,7 +139,7 @@ class PartialTraceView(PartialTraceMixin, generic.ObjectView):
 
 
 class PartialTraceSVGView(PartialTraceMixin, generic.ObjectView):
-    """SVG drawing of a partial trace, rendered by NetBox's CableTraceSVG."""
+    """SVG drawing of a partial trace, rendered with NetBox's CableTraceSVG."""
 
     def get(self, request, **kwargs):
         instance = self.get_object(**kwargs)
@@ -129,5 +157,5 @@ class PartialTraceSVGView(PartialTraceMixin, generic.ObjectView):
         except (TypeError, ValueError):
             width = CABLE_TRACE_SVG_DEFAULT_WIDTH
 
-        drawing = CableTraceSVG(TraceOrigin(path), base_url=request.build_absolute_uri('/'), width=width)
+        drawing = PartialTraceSVG(path, base_url=request.build_absolute_uri('/'), width=width)
         return HttpResponse(drawing.render().tostring(), content_type='image/svg+xml')
